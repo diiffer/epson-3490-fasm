@@ -35,6 +35,21 @@ struct EditingFlow {
         precondition(brighter[15] > 128)
         let small = try Edits().apply(to: source, maxSide: 2)
         precondition(small.w == 2 && small.h <= 2)
-        print("Crop, rotation, color and preview OK")
+        for sign in [-1, 1] {
+            var line = Data(repeating: 255, count: 240*120)
+            for x in 10..<230 {
+                let y = 60 + sign * ((x-120) / 16)
+                for dy in -2...2 { line[(y+dy)*240+x] = 0 }
+            }
+            let image = CGImage(width: 240, height: 120, bitsPerComponent: 8, bitsPerPixel: 8,
+                                bytesPerRow: 240, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [],
+                                provider: CGDataProvider(data: line as CFData)!, decode: nil,
+                                shouldInterpolate: false, intent: .defaultIntent)!
+            let fixed = try Edits(angle: atan(Double(sign)/16)).apply(to: Frame(image: image, dpi: 300))
+            let rgb = try fixed.rgb(ScanRequest())
+            precondition(fixed.w == 240 && fixed.h == 120 && fixed.dpi == 300)
+            for x in 20..<220 { precondition(rgb[(60*240+x)*3] < 80) }
+        }
+        print("Crop, rotation, color, deskew and preview OK")
     }
 }

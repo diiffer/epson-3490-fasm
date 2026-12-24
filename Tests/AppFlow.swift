@@ -56,6 +56,20 @@ struct AppFlow {
         let empty = try analyze(blank, .bounds)
         precondition(empty[2] == 0 && empty[3] == 0)
         print("Bounds OK")
+        for k in [-32, 0, 32] {
+            var lines = blank
+            for x in 10..<230 {
+                for row in stride(from: 30, through: 150, by: 20) {
+                    let y = row + ((k*x+256) >> 9)
+                    for i in 0..<3 { lines[(240*y+x)*3+i] = 0 }
+                }
+            }
+            let slope = try analyze(lines, .deskew)
+            precondition(abs(Int(slope[0]) - k) <= 1)
+        }
+        let noSlope = try analyze(blank, .deskew)
+        precondition(noSlope == [0,0,0,0])
+        print("Deskew OK")
         do { try source.save(file); fatalError("Overwrite") } catch { print("Overwrite blocked") }
         do { try Frame.validate(10000, 10000); fatalError("Limit") } catch { print("Size limit OK") }
         job.cancel()

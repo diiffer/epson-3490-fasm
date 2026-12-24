@@ -27,6 +27,8 @@ handle_request:
     cmp byte [version], 1
     jne .invalid
     mov dword [level], -1
+    cmp byte [operation], 11
+    je .size
     cmp byte [operation], 10
     je .size
     cmp byte [operation], 1
@@ -98,7 +100,13 @@ handle_request:
     mov edi, result
     mov edx, [cols]
     mov ecx, [rows]
+    cmp byte [operation], 11
+    je .deskew
     call find_bounds
+    jmp .metadata
+.deskew:
+    call find_slope
+.metadata:
     mov qword [reply_ptr], result
     mov r13d, 16
 .reply:

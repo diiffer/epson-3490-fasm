@@ -213,6 +213,14 @@ final class Workspace: ObservableObject {
                 do {
                     try job.check()
                     let v = try result.get()
+                    if mode == .deskew {
+                        guard (-90...90).contains(v[0]), v[0] != 0 else {
+                            self.note = "Уверенный наклон не найден. Снимок оставлен без изменений."
+                            return
+                        }
+                        self.edit { $0.angle += atan(Double(v[0]) / 512) }
+                        return
+                    }
                     let w = CGFloat(v[4]), h = CGFloat(v[5])
                     guard v[0] >= 0, v[1] >= 0, v[2] <= v[4], v[3] <= v[5],
                           v[2]-v[0] >= 8, v[3]-v[1] >= 8 else {

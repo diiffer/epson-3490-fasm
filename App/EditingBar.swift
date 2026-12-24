@@ -16,6 +16,8 @@ struct EditingBar: View {
             } else {
                 Button { model.analyze(.bounds) } label: { Label("Границы", systemImage: "viewfinder") }
                     .help("Найти границы документа через FASM")
+                Button { model.analyze(.deskew) } label: { Image(systemName: "level") }
+                    .help("Выровнять наклон до 10° через FASM").accessibilityLabel("Выровнять")
                 Button { model.beginCrop() } label: { Label("Обрезать", systemImage: "crop") }
                     .keyboardShortcut("k").help("Выбрать часть снимка")
                 Button { model.edit { $0.rotate(right: false) } } label: { Image(systemName: "rotate.left") }

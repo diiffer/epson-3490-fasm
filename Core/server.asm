@@ -1,5 +1,6 @@
 format elf64
 public _start
+extrn find_slope
 extrn find_bounds
 extrn grayscale
 extrn threshold

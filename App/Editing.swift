@@ -29,6 +29,7 @@ struct ColorSettings: Equatable {
 struct Edits: Equatable {
     var color = ColorSettings()
     var turns = 0
+    var angle = 0.0
     var crop: CGRect?
 
     mutating func rotate(right: Bool) {
@@ -51,6 +52,13 @@ struct Edits: Equatable {
         if self == Edits() && maxSide == nil { return source }
         let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
         var image = CIImage(cgImage: source.image).oriented(orientations[turns])
+        if angle != 0 {
+            let frame = image.extent
+            let transform = CGAffineTransform(translationX: frame.midX, y: frame.midY)
+                .rotated(by: angle).translatedBy(x: -frame.midX, y: -frame.midY)
+            image = image.transformed(by: transform)
+                .composited(over: CIImage(color: .white)).cropped(to: frame)
+        }
         if let crop {
             let size = image.extent.size
             let x = (crop.minX * size.width).rounded()

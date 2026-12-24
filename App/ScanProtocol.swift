@@ -66,6 +66,7 @@ func receive(_ fd: Int32, _ count: Int) throws -> Data {
 final class ScanRequest {
     enum Analysis: UInt8 {
         case bounds = 10
+        case deskew = 11
     }
 
     private let lock = NSLock()
