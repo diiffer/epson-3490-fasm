@@ -1,0 +1,164 @@
+HEADER_SIZE = 24
+MAX_INPUT = 128 * 1024 * 1024
+TIMEOUT_MS = 5000
+
+section '.bss' writable
+    header rb 4
+    version rb 1
+    operation rb 1
+    jobs rb 1
+    param rb 1
+    job_id rd 1
+    cols rd 1
+    rows rd 1
+    length_bytes rd 1
+    map_size rq 1
+
+section '.text' executable
+handle_request:
+    mov esi, header
+    mov edx, HEADER_SIZE
+    call receive_all
+    jc .done
+    cmp dword [header], 'SCAN'
+    jne .invalid
+    cmp byte [version], 1
+    jne .invalid
+    mov dword [level], -1
+    cmp byte [operation], 1
+    je .size
+    cmp byte [operation], 2
+    jne .invalid
+    movzx eax, byte [param]
+    mov [level], eax
+.size:
+    movzx eax, byte [jobs]
+    test eax, eax
+    jz .invalid
+    cmp eax, MAX_WORKERS
+    ja .invalid
+    mov [workers], rax
+    mov eax, [cols]
+    mov [width], rax
+    mov ecx, [rows]
+    mov [height], rcx
+    ; Произведение двух uint32 помещается в 64 бита
+    imul rax, rcx
+    test rax, rax
+    jz .invalid
+    cmp rax, MAX_INPUT / 3
+    ja .large
+    mov r13, rax
+    lea r14, [rax*3]
+    cmp [length_bytes], r14d
+    jne .invalid
+
+    ; Один mmap для RGB и Gray8, запись только в выходной диапазон
+    lea rsi, [r13 + r14]
+    mov [map_size], rsi
+    mov eax, 9
+    xor edi, edi
+    mov edx, 3
+    mov r10d, 21h
+    mov r8, -1
+    xor r9d, r9d
+    syscall
+    test rax, rax
+    js .memory
+    mov [pixels], rax
+    lea rsi, [rax + r14]
+    mov [gray], rsi
+    mov rsi, rax
+    mov rdx, r14
+    call receive_all
+    jc .free
+    call run_workers
+    cmp byte [cancelled], 0
+    jne .failed
+    mov byte [param], 0
+    mov rax, [workers]
+    mov [jobs], al
+    mov [length_bytes], r13d
+    mov esi, header
+    mov edx, HEADER_SIZE
+    call send_all
+    jc .free
+    mov rsi, [gray]
+    mov rdx, r13
+    call send_all
+    jmp .free
+.failed:
+    mov al, 3
+    call send_error
+.free:
+    mov eax, 11
+    mov rdi, [pixels]
+    mov rsi, [map_size]
+    syscall
+.done:
+    ret
+.invalid:
+    mov al, 1
+    jmp send_error
+.large:
+    mov al, 2
+    jmp send_error
+.memory:
+    mov al, 3
+send_error:
+    mov dword [header], 'SCAN'
+    mov byte [version], 1
+    mov [param], al
+    mov dword [length_bytes], 0
+    mov esi, header
+    mov edx, HEADER_SIZE
+    jmp send_all
+
+; rsi — буфер, rdx — длина. CF = 1 при разрыве или таймауте
+receive_all:
+    mov word [events], 1
+    jmp transfer
+send_all:
+    mov word [events], 4
+transfer:
+    mov rbx, rsi
+    mov rbp, rdx
+.loop:
+    cmp byte [shutdown_flag], 0
+    jne .error
+    mov eax, 7              ; poll
+    mov edi, client
+    mov esi, 1
+    mov edx, TIMEOUT_MS
+    syscall
+    cmp eax, -4
+    je .loop
+    test eax, eax
+    jle .error
+    mov edi, [client]
+    mov rsi, rbx
+    mov rdx, rbp
+    xor r8d, r8d
+    xor r9d, r9d
+    mov r10d, 40h           ; MSG_DONTWAIT
+    mov eax, 45             ; recvfrom
+    cmp word [events], 1
+    je .io
+    or r10d, 4000h          ; MSG_NOSIGNAL
+    mov eax, 44             ; sendto
+.io:
+    syscall
+    cmp rax, -4
+    je .loop
+    cmp rax, -11
+    je .loop
+    test rax, rax
+    jle .error
+    add rbx, rax
+    sub rbp, rax
+    jnz .loop
+    clc
+    ret
+.error:
+    stc
+    ret

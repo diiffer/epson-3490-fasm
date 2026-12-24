@@ -2,7 +2,7 @@ CC = gcc
 CFLAGS = -std=c11 -g -Wall -Wextra -Wpedantic
 
 .PHONY: all test demo clean
-all: build/scan build/smoke build/test.ppm
+all: build/server build/scan build/smoke build/test.ppm
 
 build:
 	mkdir -p build
@@ -19,12 +19,13 @@ build/fixture: Tests/fixture.c | build
 build/test.ppm: build/fixture
 	./build/fixture > $@.tmp && mv $@.tmp $@
 
-test: all build/reference build/scan-pause
+test: all build/reference build/scan-pause build/server-pause
 	./build/smoke > build/test.txt
 	grep -Fx 'FASM x86-64 OK' build/test.txt
 	test "$$(wc -c < build/test.ppm)" -eq 29
 	bash Tests/test.sh
 	timeout 15 bash Tests/cancel.sh
+	timeout 15 bash Tests/disconnect.sh
 
 demo: build/gray.pgm build/binary.pgm
 	od -An -tu1 -j11 build/gray.pgm
@@ -37,6 +38,7 @@ build/binary.pgm: build/scan build/test.ppm
 	./build/scan build/test.ppm $@.tmp 128 && mv $@.tmp $@
 
 clean:
+	rm -f build/server build/server.o build/server-pause
 	rm -f build/scan-pause build/pause.o
 	rm -f build/gray.pgm.tmp build/binary.pgm.tmp
 	rm -f build/main.o build/grayscale.o build/threshold.o build/scan build/reference build/gray.pgm build/binary.pgm
@@ -58,4 +60,13 @@ build/pause.o: Tests/pause.asm | build
 	fasm $< $@
 
 build/scan-pause: build/main.o build/pause.o build/threshold.o
+	ld -z noexecstack $^ -o $@
+
+build/server.o: Core/server.asm Core/protocol.asm Core/workers.asm | build
+	fasm $< $@
+
+build/server: build/server.o build/grayscale.o build/threshold.o
+	ld -z noexecstack $^ -o $@
+
+build/server-pause: build/server.o build/pause.o build/threshold.o
 	ld -z noexecstack $^ -o $@

@@ -1,7 +1,13 @@
+MAX_WORKERS = 8
 section '.data' writable
+    level dd -1
     action dq cancel, 04000000h, sig_return, 0     ; SA_RESTORER
 
 section '.bss' writable
+    pixels rq 1
+    width rq 1
+    height rq 1
+    gray rq 1
     workers rq 1
     pids rd MAX_WORKERS
     status rd 1
@@ -24,6 +30,9 @@ setup_signals:
     ret
 
 cancel:
+if defined SERVER
+    mov byte [shutdown_flag], 1
+end if
     mov byte [cancelled], 1
     ret
 sig_return:
@@ -58,7 +67,11 @@ run_workers:
     mov eax, 61
     mov rdi, -1
     mov esi, status
+if defined SERVER
+    mov edx, 1              ; WNOHANG
+else
     xor edx, edx
+end if
     xor r10d, r10d
     syscall
     cmp rax, -4
@@ -66,6 +79,22 @@ run_workers:
     test rax, rax
     js .error
 
+if defined SERVER
+    jnz .reaped
+    ; FIN, ошибка или лишние данные отменяют задание
+    mov word [events], 2001h
+    mov eax, 7
+    mov edi, client
+    mov esi, 1
+    mov edx, 2
+    syscall
+    cmp rax, -4
+    je .wait
+    test rax, rax
+    jz .wait
+    jmp .error
+.reaped:
+end if
     ; Убираем завершившийся PID из списка активных
     xor ecx, ecx
 .find:

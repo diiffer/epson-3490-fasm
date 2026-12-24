@@ -2,12 +2,10 @@ format elf64
 public _start
 extrn grayscale
 extrn threshold
-MAX_WORKERS = 8
 include 'ppm.asm'
 include 'workers.asm'
 
 section '.data' writable
-    level dd -1
     process_error db 'Processing failed or cancelled', 10
     process_error_len = $ - process_error
     usage db 'Usage: scan input.ppm output.pgm [0..255] [-j 1..8]', 10
@@ -22,13 +20,9 @@ section '.data' writable
 section '.bss' writable
     image rq 1
     file_size rq 1
-    pixels rq 1
     count rq 1
-    width rq 1
-    height rq 1
     output rq 1
     out_size rq 1
-    gray rq 1
 
 section '.text' executable
 _start:
