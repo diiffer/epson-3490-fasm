@@ -52,10 +52,10 @@ struct ColorPanel: View {
                 Button("Применить") {
                     dismiss()
                     model.apply(draft)
-                }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                }.keyboardShortcut(.defaultAction).buttonStyle(PanelButton(primary: true))
                     .disabled(preview == nil || draft == model.edits || failure != nil)
             }.padding(16)
-        }.frame(width: 782, height: 565)
+        }.frame(width: 782, height: 565).background(Graphite.panel)
         .task {
             guard let source = model.original else { return }
             do {

@@ -64,9 +64,9 @@ struct PagesView: View {
                 Button("Сохранить PDF…") {
                     dismiss()
                     DispatchQueue.main.async { model.savePDF() }
-                }.disabled(model.pages.isEmpty).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }.disabled(model.pages.isEmpty).buttonStyle(PanelButton(primary: true)).keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width: 700, height: 510).onAppear { selected = model.pages.last?.id }
+        }.padding(24).frame(width: 700, height: 510).background(Graphite.panel).onAppear { selected = model.pages.last?.id }
     }
 
     private func move(_ step: Int) {

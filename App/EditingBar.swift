@@ -12,7 +12,7 @@ struct EditingBar: View {
                 Button("Отмена") { model.cropping = false }.keyboardShortcut(.cancelAction)
                 Button("Обрезать") {
                     model.edit { $0.trim(model.cropRect) }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.return)
+                }.buttonStyle(PanelButton(primary: true)).keyboardShortcut(.return)
             } else {
                 Button { model.analyze(.bounds) } label: { Label("Границы", systemImage: "viewfinder") }
                     .help("Найти границы документа через FASM")
@@ -33,29 +33,8 @@ struct EditingBar: View {
                 Button { model.apply(Edits()) } label: { Text("Сбросить") }
                     .disabled(model.edits == Edits()).help("Вернуть исходный снимок")
                 Spacer()
-                Text(model.title).layoutPriority(-1).font(.caption).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
             }
-        }.buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 42)
-        .scanGlass().padding(.horizontal, 12).padding(.vertical, 7)
-    }
-}
-
-extension View {
-    @ViewBuilder func scanAction() -> some View {
-        if #available(macOS 26, *) { self.buttonStyle(.glassProminent) }
-        else { self.buttonStyle(.borderedProminent) }
-    }
-
-    @ViewBuilder func scanControls() -> some View {
-        if #available(macOS 26, *) { self.buttonStyle(.glass) }
-        else { self.buttonStyle(.bordered) }
-    }
-
-    @ViewBuilder func scanGlass() -> some View {
-        if #available(macOS 26, *) {
-            self.glassEffect(.regular, in: Capsule())
-        } else {
-            self.background(.regularMaterial, in: Capsule())
-        }
+        }.buttonStyle(.plain).foregroundStyle(Graphite.label).padding(.horizontal, 18).frame(height: 42)
+        .background(Graphite.panel)
     }
 }
