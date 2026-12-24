@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EditingBar: View {
     @ObservedObject var model: Workspace
+    @State private var showColor = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -19,6 +20,9 @@ struct EditingBar: View {
                     .help("Повернуть влево")
                 Button { model.edit { $0.rotate(right: true) } } label: { Image(systemName: "rotate.right") }
                     .help("Повернуть вправо")
+                Button { showColor = true } label: { Label("Цвет", systemImage: "slider.horizontal.3") }
+                    .keyboardShortcut("l").help("Яркость, контраст, насыщенность и теплота")
+                    .sheet(isPresented: $showColor) { ColorPanel(model: model) }
                 Divider().frame(height: 16)
                 Button { model.undoEdit() } label: { Image(systemName: "arrow.uturn.backward") }
                     .keyboardShortcut("z").disabled(model.history.isEmpty).help("Отменить правку")

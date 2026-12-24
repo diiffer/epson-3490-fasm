@@ -4,7 +4,7 @@ import ImageIO
 @main
 struct AppFlow {
     static func main() throws {
-        let root = URL(fileURLWithPath: "build", isDirectory: true)
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SCANLINE_BUILD_DIR"] ?? "build", isDirectory: true)
         let dir = root.appendingPathComponent("flow-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: dir) }

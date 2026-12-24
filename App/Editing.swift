@@ -1,8 +1,33 @@
 import CoreImage
 import Foundation
 
+struct ColorSettings: Equatable {
+    var brightness = 0.0
+    var contrast = 0.0
+    var saturation = 0.0
+    var warmth = 0.0
+
+    func apply(to source: CIImage) -> CIImage {
+        guard self != ColorSettings() else { return source }
+        var image = source
+        if warmth != 0 {
+            let t = CGFloat(warmth) / 400
+            image = image.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 1 + t, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 1 - t, w: 0)
+            ])
+        }
+        return image.applyingFilter("CIColorControls", parameters: [
+            kCIInputBrightnessKey: brightness / 400,
+            kCIInputContrastKey: 1 + contrast / 100,
+            kCIInputSaturationKey: 1 + saturation / 100
+        ])
+    }
+}
+
 // Координаты выделения отсчитываются от левого верхнего угла.
 struct Edits: Equatable {
+    var color = ColorSettings()
     var turns = 0
     var crop: CGRect?
 
@@ -22,8 +47,8 @@ struct Edits: Equatable {
 
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
-    func apply(to source: Frame) throws -> Frame {
-        if self == Edits() { return source }
+    func apply(to source: Frame, maxSide: CGFloat? = nil) throws -> Frame {
+        if self == Edits() && maxSide == nil { return source }
         let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
         var image = CIImage(cgImage: source.image).oriented(orientations[turns])
         if let crop {
@@ -35,6 +60,15 @@ struct Edits: Equatable {
             guard rect.width >= 1 && rect.height >= 1 else { throw Failure("Выдели хотя бы один пиксель") }
             image = image.cropped(to: rect)
         }
+        if let maxSide {
+            let side = max(image.extent.width, image.extent.height)
+            if side > maxSide {
+                let scale = maxSide / side
+                image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+                    .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            }
+        }
+        image = color.apply(to: image)
         guard let result = Self.context.createCGImage(image, from: image.extent) else {
             throw Failure("Не удалось применить правки")
         }

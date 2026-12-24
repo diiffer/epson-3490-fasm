@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ./run_fasm.sh make build/server
-app=build/Scanline.app
+app="${SCANLINE_BUILD_DIR:-build}/Scanline.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -target "$(uname -m)-apple-macosx14.0" -O -module-cache-path build/cache App/*.swift -o "$app/Contents/MacOS/Scanline"
 swift -module-cache-path build/cache Tools/Icon.swift

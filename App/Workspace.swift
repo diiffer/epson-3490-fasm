@@ -40,7 +40,7 @@ enum Paper: String, CaseIterable {
 }
 
 enum Display: String, CaseIterable {
-    case original = "Оригинал"
+    case original = "Снимок"
     case compare = "Сравнить"
     case filtered = "Результат"
 }
@@ -50,7 +50,7 @@ final class Workspace: ObservableObject {
     @Published var pages = [SheetPage]()
     @Published var pdfChanged = false
     @Published var showPages = false
-    private var original: Frame?
+    private(set) var original: Frame?
     @Published var edits = Edits()
     @Published var history = [Edits]()
     @Published var cropping = false

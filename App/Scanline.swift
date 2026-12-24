@@ -51,6 +51,7 @@ struct Scanline: App {
 struct Studio: View {
     @ObservedObject var model: Workspace
     @ObservedObject var scanner: Scanner
+    @Environment(\.colorScheme) private var scheme
     var busy: Bool { scanner.active || model.task != nil }
     var body: some View {
         VStack(spacing: 0) {
@@ -69,7 +70,7 @@ struct Studio: View {
                 }
             }
         }
-        .tint(accent)
+        .tint(scheme == .dark ? mintInk : accent)
         .sheet(isPresented: $model.showPages) { PagesView(model: model) }
         .alert("Scanline", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("Закрыть") { model.error = nil }
@@ -149,7 +150,7 @@ struct Studio: View {
                 }.controlSize(.large)
                 Button { model.capture(scanner, overviewOnly: false) } label: {
                     Label("Сканировать", systemImage: "scanner").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut("r").disabled(large)
+                }.buttonStyle(.borderedProminent).tint(accent).controlSize(.large).keyboardShortcut("r").disabled(large)
             }.disabled(!scanner.connected || busy)
             Divider().padding(.vertical, 20)
             HStack {
@@ -200,7 +201,7 @@ struct Studio: View {
         } else {
             Button(action: model.process) {
                 Label("Обработать", systemImage: "wand.and.stars").frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent).controlSize(.large)
+            }.buttonStyle(.borderedProminent).tint(accent).controlSize(.large)
             .disabled(model.source == nil || model.showingBed).keyboardShortcut(.return)
         }
     }
@@ -209,7 +210,7 @@ struct Studio: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { model.showPages = true } label: {
                 HStack {
-                    Image(systemName: "doc.on.doc.fill").font(.title2).foregroundStyle(accent)
+                    Image(systemName: "doc.on.doc.fill").font(.title2).foregroundStyle(scheme == .dark ? mintInk : accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Документ PDF").fontWeight(.semibold)
                         Text("Страниц: \(model.pages.count)" + (model.pdfChanged ? " · Черновик" : ""))
@@ -230,7 +231,7 @@ struct Studio: View {
 
     var toolbar: some View {
         HStack(spacing: 12) {
-            Button(action: model.open) { Image(systemName: "folder") }.help("Открыть файл (⌘O)")
+            Button(action: model.open) { Image(systemName: "folder") }.accessibilityLabel("Открыть файл").help("Открыть файл (⌘O)")
                 .keyboardShortcut("o")
             if model.overview != nil && model.source != nil {
                 Button(model.showingBed ? "К снимку" : "К обзору") {
@@ -247,7 +248,7 @@ struct Studio: View {
             Spacer()
             Button(action: model.save) { Label("Экспорт PNG", systemImage: "square.and.arrow.down") }
                 .keyboardShortcut("s").disabled(model.source == nil || model.showingBed)
-                .help(model.display == .original ? "Сохранить оригинал" : "Сохранить результат обработки")
+                .help(model.display == .original ? "Сохранить снимок с правками" : "Сохранить результат обработки")
         }.controlSize(.regular).disabled(busy).padding(.horizontal, 18).frame(height: 58)
     }
 

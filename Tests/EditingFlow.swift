@@ -23,6 +23,18 @@ struct EditingFlow {
         edits.rotate(right: false)
         let restored = try edits.apply(to: source).rgb(ScanRequest())
         precondition(restored == pixels && source.w == 3 && source.h == 2)
-        print("Crop, rotation and original OK")
+        edits.color.saturation = -100
+        let monochrome = try edits.apply(to: source).rgb(ScanRequest())
+        precondition(monochrome[0] == monochrome[1] && monochrome[1] == monochrome[2])
+        edits = Edits()
+        edits.color.warmth = 80
+        let warm = try edits.apply(to: source).rgb(ScanRequest())
+        precondition(warm[15] > warm[17])
+        edits.color = ColorSettings(brightness: 20, contrast: 10)
+        let brighter = try edits.apply(to: source).rgb(ScanRequest())
+        precondition(brighter[15] > 128)
+        let small = try Edits().apply(to: source, maxSide: 2)
+        precondition(small.w == 2 && small.h <= 2)
+        print("Crop, rotation, color and preview OK")
     }
 }
