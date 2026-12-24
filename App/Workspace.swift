@@ -38,6 +38,10 @@ enum Display: String, CaseIterable {
 }
 
 final class Workspace: ObservableObject {
+    let draft = PDFDraft()
+    @Published var pages = [SheetPage]()
+    @Published var pdfChanged = false
+    @Published var showPages = false
     private var original: Frame?
     @Published var edits = Edits()
     @Published var history = [Edits]()
@@ -208,6 +212,43 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func addPage() {
+        guard let frame = display == .original ? source : output else { return }
+        task = "Добавление страницы…"
+        queue.async {
+            let item = Result { try self.draft.snapshot(frame) }
+            DispatchQueue.main.async {
+                self.task = nil
+                do {
+                    self.pages.append(try item.get())
+                    self.pdfChanged = true
+                    self.note = "Добавлена страница №\(self.pages.count)"
+                } catch { self.report(error) }
+            }
+        }
+    }
+
+    func savePDF() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = "Документ.pdf"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let snapshot = pages
+        task = "Экспорт PDF…"
+        queue.async {
+            let result = Result { try PDFDraft.export(snapshot, to: url) }
+            DispatchQueue.main.async {
+                self.task = nil
+                do {
+                    try result.get()
+                    self.pdfChanged = false
+                    self.lastFile = url
+                    self.note = "PDF сохранён · страниц: \(snapshot.count)"
+                } catch { self.report(error) }
+            }
+        }
+    }
+
     func save() {
         guard let frame = display == .original ? source : output else { return }
         let panel = NSSavePanel()
@@ -236,6 +277,6 @@ final class Workspace: ObservableObject {
 
     func shutdown() {
         request?.cancel()
-        queue.sync { self.backend.stop() }
+        queue.sync { self.backend.stop(); self.draft.clean() }
     }
 }

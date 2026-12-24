@@ -1,6 +1,26 @@
 import SwiftUI
 
 final class Lifecycle: NSObject, NSApplicationDelegate {
+    weak var workspace: Workspace?
+    weak var scanner: Scanner?
+    var reopen: (() -> Void)?
+
+    func applicationWillTerminate(_ notification: Notification) {
+        workspace?.shutdown()
+        scanner?.shutdown()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard workspace?.pdfChanged == true else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Есть несохранённые страницы PDF"
+        alert.informativeText = "После выхода черновик будет удалён. Исходные снимки останутся."
+        alert.addButton(withTitle: "Вернуться")
+        alert.addButton(withTitle: "Выйти без сохранения")
+        if alert.runModal() == .alertSecondButtonReturn { return .terminateNow }
+        DispatchQueue.main.async { self.reopen?() }
+        return .terminateCancel
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
@@ -9,6 +29,7 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
 
 @main
 struct Scanline: App {
+    @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(Lifecycle.self) var lifecycle
     @StateObject private var model = Workspace()
     @StateObject private var scanner = Scanner()
@@ -17,9 +38,10 @@ struct Scanline: App {
         Window("Scanline", id: "main") {
             Studio(model: model, scanner: scanner)
                 .frame(minWidth: 945, minHeight: 680)
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                    model.shutdown()
-                    scanner.shutdown()
+                .onAppear {
+                    lifecycle.workspace = model
+                    lifecycle.scanner = scanner
+                    lifecycle.reopen = { [openWindow] in openWindow(id: "main") }
                 }
         }.defaultSize(width: 1130, height: 765)
         .windowResizability(.contentMinSize)
@@ -48,6 +70,7 @@ struct Studio: View {
             }
         }
         .tint(accent)
+        .sheet(isPresented: $model.showPages) { PagesView(model: model) }
         .alert("Scanline", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("Закрыть") { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -136,6 +159,12 @@ struct Studio: View {
                     .monospacedDigit().fixedSize()
             }.padding(.top, 15).disabled(busy)
             Spacer(minLength: 14)
+            HStack {
+                Button(action: model.addPage) { Label("В PDF", systemImage: "doc.badge.plus") }
+                    .disabled(model.source == nil || model.showingBed).keyboardShortcut("d")
+                Spacer()
+                Button("Страницы (\(model.pages.count))") { model.showPages = true }
+            }.disabled(busy).padding(.bottom, 12)
             if busy {
                 Button(role: .cancel) {
                     if scanner.active { scanner.cancel() } else { model.request?.cancel() }
