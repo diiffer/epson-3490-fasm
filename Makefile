@@ -38,7 +38,7 @@ build/binary.pgm: build/scan build/test.ppm
 	./build/scan build/test.ppm $@.tmp 128 && mv $@.tmp $@
 
 clean:
-	rm -f build/bounds.o build/deskew.o build/median-ref build/server build/server.o build/server-pause
+	rm -f build/bounds.o build/deskew.o build/background.o build/median-ref build/server build/server.o build/server-pause
 	rm -f build/scan-pause build/pause.o
 	rm -f build/gray.pgm.tmp build/binary.pgm.tmp
 	rm -f build/main.o build/grayscale.o build/threshold.o build/median.o build/scan build/reference build/gray.pgm build/binary.pgm
@@ -65,10 +65,10 @@ build/scan-pause: build/main.o build/pause.o build/threshold.o build/median.o
 build/server.o: Core/server.asm Core/protocol.asm Core/workers.asm | build
 	fasm $< $@
 
-build/server: build/server.o build/bounds.o build/deskew.o build/grayscale.o build/threshold.o build/median.o
+build/server: build/server.o build/bounds.o build/deskew.o build/background.o build/grayscale.o build/threshold.o build/median.o
 	ld -z noexecstack $^ -o $@
 
-build/server-pause: build/server.o build/bounds.o build/deskew.o build/pause.o build/threshold.o build/median.o
+build/server-pause: build/server.o build/bounds.o build/deskew.o build/background.o build/pause.o build/threshold.o build/median.o
 	ld -z noexecstack $^ -o $@
 
 build/median-ref: Tests/median.c | build

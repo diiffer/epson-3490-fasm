@@ -31,6 +31,8 @@ handle_request:
     je .size
     cmp byte [operation], 10
     je .size
+    cmp byte [operation], 5
+    je .size
     cmp byte [operation], 1
     je .size
     cmp byte [operation], 3
@@ -71,7 +73,7 @@ handle_request:
     cmp [length_bytes], r14d
     jne .invalid
 
-    ; Один mmap для RGB и Gray8, запись только в выходной диапазон
+    ; Один mmap для RGB и Gray8
     lea rsi, [r13 + r14]
     mov [map_size], rsi
     mov eax, 9
@@ -93,6 +95,17 @@ handle_request:
     call run_workers
     cmp byte [cancelled], 0
     jne .failed
+    cmp byte [operation], 5
+    jne .gray
+    ; Все полосы Gray8 готовы. RGB больше не нужен, пишем результат поверх него
+    mov dword [level], PAPER
+    call run_workers
+    cmp byte [cancelled], 0
+    jne .failed
+    mov rsi, [pixels]
+    mov [reply_ptr], rsi
+    jmp .reply
+.gray:
     mov rsi, [gray]
     mov [reply_ptr], rsi
     cmp byte [operation], 10

@@ -87,12 +87,13 @@ final class ScanRequest {
     }
 
     func process(_ rgb: Data, width w: Int, height h: Int, jobs: UInt8,
-                 threshold: UInt8?, median: Bool, port: UInt16 = 3490, analysis: Analysis? = nil) throws -> Data {
+                 threshold: UInt8?, median: Bool, port: UInt16 = 3490, analysis: Analysis? = nil, paper: Bool = false) throws -> Data {
         guard w > 0, h > 0, w <= limit / 3 / h, rgb.count == w*h*3,
               (1...8).contains(jobs) else { throw Failure("Недопустимый размер кадра или число процессов") }
         try check()
         var request = Data("SCAN".utf8)
-        request.append(contentsOf: [1, analysis?.rawValue ?? (median ? 3 : (threshold == nil ? 1 : 2)), jobs, threshold ?? 0])
+        let filter: UInt8 = paper ? 5 : median ? 3 : threshold == nil ? 1 : 2
+        request.append(contentsOf: [1, analysis?.rawValue ?? filter, jobs, threshold ?? 0])
         let id = UInt32.random(in: 0...UInt32.max)
         for value in [id, UInt32(w), UInt32(h), UInt32(w*h*3)] {
             withUnsafeBytes(of: value.littleEndian) { request.append(contentsOf: $0) }

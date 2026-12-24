@@ -149,7 +149,7 @@ struct Studio: View {
                 }.controlSize(.large)
                 Button { model.capture(scanner, overviewOnly: false) } label: {
                     Label("Сканировать", systemImage: "scanner").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).tint(accent).controlSize(.large).keyboardShortcut("r").disabled(large)
+                }.scanAction().tint(accent).controlSize(.large).keyboardShortcut("r").disabled(large)
             }.disabled(!scanner.connected || busy)
             Divider().padding(.vertical, 20)
             HStack {
@@ -200,7 +200,7 @@ struct Studio: View {
         } else {
             Button(action: model.process) {
                 Label("Обработать", systemImage: "wand.and.stars").frame(maxWidth: .infinity)
-            }.buttonStyle(.borderedProminent).tint(accent).controlSize(.large)
+            }.scanAction().tint(accent).controlSize(.large)
             .disabled(model.source == nil || model.showingBed).keyboardShortcut(.return)
         }
     }
@@ -248,7 +248,7 @@ struct Studio: View {
             Button(action: model.save) { Label("Экспорт PNG", systemImage: "square.and.arrow.down") }
                 .keyboardShortcut("s").disabled(model.source == nil || model.showingBed)
                 .help(model.display == .original ? "Сохранить снимок с правками" : "Сохранить результат обработки")
-        }.controlSize(.regular).disabled(busy).padding(.horizontal, 18).frame(height: 58)
+        }.scanControls().controlSize(.regular).disabled(busy).padding(.horizontal, 18).frame(height: 58)
     }
 
     var footer: some View {

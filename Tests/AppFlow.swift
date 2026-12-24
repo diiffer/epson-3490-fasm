@@ -70,6 +70,27 @@ struct AppFlow {
         let noSlope = try analyze(blank, .deskew)
         precondition(noSlope == [0,0,0,0])
         print("Deskew OK")
+        var shadow = blank
+        for y in 0..<180 {
+            for x in 0..<240 {
+                let value: UInt8 = (x == 100 || y == 90) ? 35 : UInt8(170 + x/4 + y/8)
+                for c in 0..<3 { shadow[(y*240+x)*3+c] = value }
+            }
+        }
+        var previous: Data?
+        for jobs: UInt8 in [1, 4, 8] {
+            let clean = try job.process(shadow, width: 240, height: 180, jobs: jobs,
+                                        threshold: nil, median: false, port: port, paper: true)
+            if let previous { precondition(previous == clean) }
+            previous = clean
+            for i in clean.indices {
+                precondition(i%240 == 100 || i/240 == 90 ? clean[i] < 70 : clean[i] == 255)
+            }
+        }
+        let tiny = try job.process(Data([0,0,0]), width: 1, height: 1, jobs: 8,
+                                   threshold: nil, median: false, port: port, paper: true)
+        precondition(tiny == Data([0]))
+        print("Paper cleanup OK")
         do { try source.save(file); fatalError("Overwrite") } catch { print("Overwrite blocked") }
         do { try Frame.validate(10000, 10000); fatalError("Limit") } catch { print("Size limit OK") }
         job.cancel()

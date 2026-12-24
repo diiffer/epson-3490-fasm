@@ -2,12 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Filter: String, CaseIterable {
+    case clean = "Удалить фон"
     case gray = "Оттенки серого"
     case binary = "Чёрно-белый"
     case median = "Медиана 3×3"
 
     var hint: String {
         switch self {
+        case .clean: return "Осветлить бумагу и тени · серый"
         case .gray: return "Сохранить полутона"
         case .binary: return "Выделить текст и линии"
         case .median: return "Убрать точечный шум"
@@ -16,6 +18,7 @@ enum Filter: String, CaseIterable {
 
     var icon: String {
         switch self {
+        case .clean: return "sun.max"
         case .gray: return "circle.lefthalf.filled"
         case .binary: return "circle.lefthalf.striped.horizontal"
         case .median: return "square.grid.3x3"
@@ -197,22 +200,23 @@ final class Workspace: ObservableObject {
         task = "Анализ документа · FASM…"
         let n = UInt8(jobs)
         queue.async {
-            let result = Result { () throws -> [Int] in
+            let result = Result { () throws -> ([Int], Int, Int) in
                 let frame = try Edits().apply(to: source, maxSide: 1600)
                 let rgb = try frame.rgb(job)
                 let port = try self.backend.start(job)
                 let bytes = try job.process(rgb, width: frame.w, height: frame.h, jobs: n,
                                             threshold: nil, median: false, port: port, analysis: mode)
-                return bytes.withUnsafeBytes { raw in
+                let values = bytes.withUnsafeBytes { raw in
                     (0..<4).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: Int32.self)) }
-                } + [frame.w, frame.h]
+                }
+                return (values, frame.w, frame.h)
             }
             DispatchQueue.main.async {
                 self.task = nil
                 self.request = nil
                 do {
                     try job.check()
-                    let v = try result.get()
+                    let (v, width, height) = try result.get()
                     if mode == .deskew {
                         guard (-90...90).contains(v[0]), v[0] != 0 else {
                             self.note = "Уверенный наклон не найден. Снимок оставлен без изменений."
@@ -221,8 +225,8 @@ final class Workspace: ObservableObject {
                         self.edit { $0.angle += atan(Double(v[0]) / 512) }
                         return
                     }
-                    let w = CGFloat(v[4]), h = CGFloat(v[5])
-                    guard v[0] >= 0, v[1] >= 0, v[2] <= v[4], v[3] <= v[5],
+                    let w = CGFloat(width), h = CGFloat(height)
+                    guard v[0] >= 0, v[1] >= 0, v[2] <= width, v[3] <= height,
                           v[2]-v[0] >= 8, v[3]-v[1] >= 8 else {
                         self.note = "Границы не найдены. Выдели лист вручную."
                         return
@@ -252,7 +256,7 @@ final class Workspace: ObservableObject {
                 let port = try self.backend.start(job)
                 DispatchQueue.main.async { self.task = "Обработка · \(mode.rawValue)…" }
                 let bytes = try job.process(rgb, width: source.w, height: source.h, jobs: n,
-                                            threshold: mode == .binary ? t : nil, median: mode == .median, port: port)
+                                            threshold: mode == .binary ? t : nil, median: mode == .median, port: port, paper: mode == .clean)
                 return try source.grayscale(bytes)
             }
             DispatchQueue.main.async {
