@@ -54,3 +54,25 @@ expect_error missing.ppm bad.pgm
 expect_error colors.ppm missing/out.pgm
 test ! -e bad.pgm
 echo 'PPM, grayscale, threshold and error checks OK'
+
+for h in 1 7 1001; do
+    for t in -1 128; do
+        "$ref" 513 "$h" "$t" input.ppm > expected
+        args=()
+        if (( t >= 0 )); then args=("$t"); fi
+        base="rows-$h-$t"
+        "$scan" input.ppm "$base.pgm" "${args[@]}"
+        cmp expected "$base.pgm"
+        for n in 1 2 4 8; do
+            "$scan" input.ppm "$base-$n.pgm" "${args[@]}" -j "$n"
+            cmp "$base.pgm" "$base-$n.pgm"
+        done
+    done
+done
+for n in 0 9 -1 4294967296 2x ''; do
+    expect_error input.ppm bad.pgm -j "$n"
+done
+expect_error input.ppm bad.pgm -j
+expect_error input.ppm bad.pgm -x 2
+test ! -e bad.pgm
+echo 'Parallel output matches sequential FASM and C'

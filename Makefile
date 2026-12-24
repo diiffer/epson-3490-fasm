@@ -19,11 +19,12 @@ build/fixture: Tests/fixture.c | build
 build/test.ppm: build/fixture
 	./build/fixture > $@.tmp && mv $@.tmp $@
 
-test: all build/reference
+test: all build/reference build/scan-pause
 	./build/smoke > build/test.txt
 	grep -Fx 'FASM x86-64 OK' build/test.txt
 	test "$$(wc -c < build/test.ppm)" -eq 29
 	bash Tests/test.sh
+	timeout 15 bash Tests/cancel.sh
 
 demo: build/gray.pgm build/binary.pgm
 	od -An -tu1 -j11 build/gray.pgm
@@ -36,11 +37,12 @@ build/binary.pgm: build/scan build/test.ppm
 	./build/scan build/test.ppm $@.tmp 128 && mv $@.tmp $@
 
 clean:
+	rm -f build/scan-pause build/pause.o
 	rm -f build/gray.pgm.tmp build/binary.pgm.tmp
 	rm -f build/main.o build/grayscale.o build/threshold.o build/scan build/reference build/gray.pgm build/binary.pgm
 	rm -f build/smoke build/smoke.o build/fixture build/test.ppm build/test.ppm.tmp build/test.txt
 
-build/main.o: Core/main.asm Core/ppm.asm | build
+build/main.o: Core/main.asm Core/ppm.asm Core/workers.asm | build
 	fasm $< $@
 
 build/%.o: ImageProcessing/%.asm | build
@@ -51,3 +53,9 @@ build/scan: build/main.o build/grayscale.o build/threshold.o
 
 build/reference: Tests/reference.c | build
 	$(CC) $(CFLAGS) $< -o $@
+
+build/pause.o: Tests/pause.asm | build
+	fasm $< $@
+
+build/scan-pause: build/main.o build/pause.o build/threshold.o
+	ld -z noexecstack $^ -o $@

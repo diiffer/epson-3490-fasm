@@ -12,11 +12,13 @@ parse_header:
     jc .error
     test eax, eax
     jz .error
+    mov [width], rax
     mov r8, rax
     call next_number
     jc .error
     test eax, eax
     jz .error
+    mov [height], rax
     imul r8, rax
     jo .error
     call next_number

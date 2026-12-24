@@ -2,10 +2,15 @@ format elf64
 public _start
 extrn grayscale
 extrn threshold
+MAX_WORKERS = 8
 include 'ppm.asm'
+include 'workers.asm'
 
 section '.data' writable
-    usage db 'Usage: scan input.ppm output.pgm [0..255]', 10
+    level dd -1
+    process_error db 'Processing failed or cancelled', 10
+    process_error_len = $ - process_error
+    usage db 'Usage: scan input.ppm output.pgm [0..255] [-j 1..8]', 10
     usage_len = $ - usage
     in_error db 'Cannot open or map input', 10
     in_error_len = $ - in_error
@@ -19,28 +24,43 @@ section '.bss' writable
     file_size rq 1
     pixels rq 1
     count rq 1
-    level rd 1
+    width rq 1
+    height rq 1
+    output rq 1
+    out_size rq 1
+    gray rq 1
 
 section '.text' executable
 _start:
-    cmp qword [rsp], 3
-    je .open
-    cmp qword [rsp], 4
+    mov r12, [rsp]
+    cmp r12, 3
+    jb .usage
+    cmp r12, 6
+    ja .usage
+    cmp r12, 4
+    jbe .level
+    mov rsi, [rsp + r12*8 - 8]
+    cmp word [rsi], '-j'
     jne .usage
-    mov rsi, [rsp + 32]
-    mov rdi, rsi
-.find_end:
-    cmp byte [rdi], 0
-    je .level
-    inc rdi
-    jmp .find_end
+    cmp byte [rsi + 2], 0
+    jne .usage
+    mov rsi, [rsp + r12*8]
+    call parse_arg
+    jc .usage
+    test eax, eax
+    jz .usage
+    cmp eax, MAX_WORKERS
+    ja .usage
+    mov [workers], rax
+    sub r12, 2
 .level:
-    call parse_uint
+    cmp r12, 3
+    je .open
+    mov rsi, [rsp + 32]
+    call parse_arg
     jc .usage
     cmp eax, 255
     ja .usage
-    cmp rsi, rdi
-    jne .usage
     mov [level], eax
 
 .open:
@@ -61,11 +81,11 @@ _start:
     jle .input_error
     mov [file_size], rax
 
-    ; Изменения в MAP_PRIVATE не затрагивают исходный файл
+    ; Исходный PPM доступен только для чтения
     mov eax, 9
     xor edi, edi
     mov rsi, [file_size]
-    mov edx, 3
+    mov edx, 1
     mov r10d, 2
     mov r8, r12
     xor r9d, r9d
@@ -85,20 +105,41 @@ _start:
     mov [pixels], rsi
     mov [count], rax
 
-    ; После преобразования каждый пиксель занимает один байт
-    mov rdi, rsi
-    mov rdx, rax
-    call grayscale
-    cmp qword [rsp], 3
-    je .save
-    mov rdi, [pixels]
-    mov rsi, [count]
-    mov edx, [level]
-    call threshold
-
-.save:
+    ; Заголовок PGM и общий буфер по одному байту на пиксель
+    sub rsi, [image]
+    mov r12, rsi
+    add rsi, rax
+    mov [out_size], rsi
+    mov eax, 9
+    xor edi, edi
+    mov edx, 3
+    mov r10d, 21h           ; MAP_SHARED | MAP_ANONYMOUS
+    mov r8, -1
+    xor r9d, r9d
+    syscall
+    test rax, rax
+    js .process_error
+    mov [output], rax
+    mov rdi, rax
     mov rsi, [image]
-    mov byte [rsi + 1], '5'
+    mov rcx, r12
+    rep movsb
+    mov byte [rax + 1], '5'
+    mov [gray], rdi
+
+    call setup_signals
+    jc .process_error
+    cmp qword [workers], 0
+    jne .parallel
+    xor edi, edi
+    mov rsi, [count]
+    call process_pixels
+    jmp .save
+.parallel:
+    call run_workers
+.save:
+    cmp byte [cancelled], 0
+    jne .process_error
     mov eax, 2
     mov rdi, [rsp + 24]
     mov esi, 193            ; O_WRONLY | O_CREAT | O_EXCL
@@ -107,11 +148,11 @@ _start:
     test rax, rax
     js .output_error
     mov rdi, rax
-    mov rsi, [image]
-    mov rdx, [pixels]
-    sub rdx, rsi
-    add rdx, [count]
+    mov rsi, [output]
+    mov rdx, [out_size]
 .write:
+    cmp byte [cancelled], 0
+    jne .remove
     mov eax, 1
     syscall
     cmp rax, -4
@@ -126,10 +167,8 @@ _start:
     syscall
     test rax, rax
     js .remove
-    mov eax, 11
-    mov rdi, [image]
-    mov rsi, [file_size]
-    syscall
+    cmp byte [cancelled], 0
+    jne .remove
     xor edi, edi
     jmp .exit
 
@@ -140,6 +179,10 @@ _start:
 .output_error:
     mov rsi, out_error
     mov edx, out_error_len
+    jmp .error
+.process_error:
+    mov rsi, process_error
+    mov edx, process_error_len
     jmp .error
 .bad_file:
     mov rsi, bad_file
@@ -158,5 +201,38 @@ _start:
     syscall
     mov edi, 1
 .exit:
+    mov ebx, edi
+    mov rdi, [output]
+    test rdi, rdi
+    jz .input
+    mov rsi, [out_size]
+    mov eax, 11
+    syscall
+.input:
+    mov rdi, [image]
+    test rdi, rdi
+    jz .done
+    mov rsi, [file_size]
+    mov eax, 11
+    syscall
+.done:
+    mov edi, ebx
     mov eax, 60
     syscall
+
+parse_arg:
+    mov rdi, rsi
+.loop:
+    cmp byte [rdi], 0
+    je .parse
+    inc rdi
+    jmp .loop
+.parse:
+    call parse_uint
+    jc .error
+    cmp rsi, rdi
+    jne .error
+    ret
+.error:
+    stc
+    ret

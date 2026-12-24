@@ -1,0 +1,146 @@
+section '.data' writable
+    action dq cancel, 04000000h, sig_return, 0     ; SA_RESTORER
+
+section '.bss' writable
+    workers rq 1
+    pids rd MAX_WORKERS
+    status rd 1
+    cancelled rb 1
+
+section '.text' executable
+setup_signals:
+    mov edi, 2              ; SIGINT
+    call .set
+    jc .done
+    mov edi, 15             ; SIGTERM
+.set:
+    mov eax, 13
+    mov esi, action
+    xor edx, edx
+    mov r10d, 8
+    syscall
+    bt rax, 63
+.done:
+    ret
+
+cancel:
+    mov byte [cancelled], 1
+    ret
+sig_return:
+    mov eax, 15
+    syscall
+
+run_workers:
+    mov rax, [height]
+    cmp rax, [workers]
+    jae .start
+    mov [workers], rax
+.start:
+    xor r12d, r12d          ; число запущенных процессов
+.fork:
+    cmp byte [cancelled], 0
+    jne .stop
+    mov eax, 57
+    syscall
+    test rax, rax
+    js .error
+    jz .child
+    mov [pids + r12*4], eax
+    inc r12
+    cmp r12, [workers]
+    jb .fork
+
+.wait:
+    test r12, r12
+    jz .done
+    cmp byte [cancelled], 0
+    jne .stop
+    mov eax, 61
+    mov rdi, -1
+    mov esi, status
+    xor edx, edx
+    xor r10d, r10d
+    syscall
+    cmp rax, -4
+    je .wait
+    test rax, rax
+    js .error
+
+    ; Убираем завершившийся PID из списка активных
+    xor ecx, ecx
+.find:
+    cmp [pids + rcx*4], eax
+    je .found
+    inc rcx
+    cmp rcx, r12
+    jb .find
+    jmp .error
+.found:
+    dec r12
+    mov eax, [pids + r12*4]
+    mov [pids + rcx*4], eax
+    cmp dword [status], 0
+    je .wait
+.error:
+    mov byte [cancelled], 1
+.stop:
+    test r12, r12
+    jz .done
+    dec r12
+    mov edi, [pids + r12*4]
+    mov esi, 9              ; SIGKILL только для своих исполнителей
+    mov eax, 62
+    syscall
+.reap:
+    mov eax, 61
+    xor esi, esi
+    xor edx, edx
+    xor r10d, r10d
+    syscall
+    cmp rax, -4
+    je .reap
+    jmp .stop
+.done:
+    ret
+
+.child:
+    mov rax, r12
+    call .boundary
+    mov rdi, rax
+    lea rax, [r12 + 1]
+    call .boundary
+    sub rax, rdi
+    mov rsi, rax
+    sub rsp, 8
+    call process_pixels
+    movzx edi, byte [cancelled]
+    mov eax, 60
+    syscall
+
+; Номер первой строки = i * height / workers
+.boundary:
+    imul rax, [height]
+    xor edx, edx
+    div qword [workers]
+    imul rax, [width]
+    ret
+
+; rdi — первый пиксель, rsi — количество пикселей
+process_pixels:
+    mov rdx, rsi
+    lea rsi, [rdi + rdi*2]
+    add rsi, [pixels]
+    add rdi, [gray]
+    push rdi
+    push rdx
+    sub rsp, 8
+    call grayscale
+    add rsp, 8
+    pop rsi
+    pop rdi
+    mov edx, [level]
+    cmp edx, -1
+    je .done
+    jmp threshold
+.done:
+    ret
