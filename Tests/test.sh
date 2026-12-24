@@ -76,3 +76,25 @@ expect_error input.ppm bad.pgm -j
 expect_error input.ppm bad.pgm -x 2
 test ! -e bad.pgm
 echo 'Parallel output matches sequential FASM and C'
+
+median_ref="$(dirname "$ref")/median-ref"
+for size in 1x1 1x9 2x8 9x2 3x3 79x7 513x257; do
+    "$ref" "${size%x*}" "${size#*x}" -1 input.ppm > /dev/null
+    "$median_ref" < input.ppm > expected
+    for n in 0 1 2 4 8; do
+        args=()
+        if (( n )); then args=(-j "$n"); fi
+        "$scan" input.ppm "$size-$n.pgm" median "${args[@]}"
+        cmp expected "$size-$n.pgm"
+    done
+done
+printf 'P6\n3 3\n255\n' > impulse.ppm
+printf '%.0s\000' {1..12} >> impulse.ppm
+printf '\377\377\377' >> impulse.ppm
+printf '%.0s\000' {1..12} >> impulse.ppm
+printf 'P5\n3 3\n255\n' > expected
+printf '%.0s\000' {1..9} >> expected
+"$scan" impulse.ppm impulse.pgm median -j 3
+cmp expected impulse.pgm
+expect_error impulse.ppm bad.pgm medianx
+echo 'Median 3x3 matches C, including strip boundaries'

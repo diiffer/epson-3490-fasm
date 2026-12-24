@@ -8,7 +8,8 @@ include 'workers.asm'
 section '.data' writable
     process_error db 'Processing failed or cancelled', 10
     process_error_len = $ - process_error
-    usage db 'Usage: scan input.ppm output.pgm [0..255] [-j 1..8]', 10
+    median_arg db 'median', 0
+    usage db 'Usage: scan input.ppm output.pgm [0..255|median] [-j 1..8]', 10
     usage_len = $ - usage
     in_error db 'Cannot open or map input', 10
     in_error_len = $ - in_error
@@ -51,6 +52,15 @@ _start:
     cmp r12, 3
     je .open
     mov rsi, [rsp + 32]
+    mov rdi, median_arg
+    mov ecx, 7
+    push rsi
+    repe cmpsb
+    pop rsi
+    jne .threshold
+    mov dword [level], MEDIAN
+    jmp .open
+.threshold:
     call parse_arg
     jc .usage
     cmp eax, 255

@@ -63,10 +63,11 @@ func receive(_ fd: Int32, _ count: Int) throws -> Data {
 func run() throws {
     let args = CommandLine.arguments
     guard (4...5).contains(args.count), let jobs = UInt8(args[3]), (1...8).contains(jobs) else {
-        throw Failure("Usage: scan-client input.ppm output.pgm workers [threshold]")
+        throw Failure("Usage: scan-client input.ppm output.pgm workers [threshold|median]")
     }
+    let median = args.count == 5 && args[4] == "median"
     let threshold = args.count == 5 ? UInt8(args[4]) : nil
-    if args.count == 5 && threshold == nil { throw Failure("Порог должен быть от 0 до 255") }
+    if args.count == 5 && !median && threshold == nil { throw Failure("Порог должен быть от 0 до 255") }
 
     // Формат заголовка соответствует ToPPM и Tests/fixture.c
     let input = try Data(contentsOf: URL(fileURLWithPath: args[1]), options: .mappedIfSafe)
@@ -82,7 +83,7 @@ func run() throws {
     }
 
     var request = Data("SCAN".utf8)
-    request.append(contentsOf: [1, threshold == nil ? 1 : 2, jobs, threshold ?? 0])
+    request.append(contentsOf: [1, median ? 3 : (threshold == nil ? 1 : 2), jobs, threshold ?? 0])
     let id = UInt32.random(in: 0...UInt32.max)
     for value in [id, UInt32(w), UInt32(h), UInt32(w*h*3)] {
         withUnsafeBytes(of: value.littleEndian) { request.append(contentsOf: $0) }

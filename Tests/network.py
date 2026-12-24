@@ -43,7 +43,15 @@ def check(w, h, op, jobs, t, fragment=False):
         assert reply == header.pack(b"SCAN", 1, op, min(jobs, h), 0, 3490, w, h, w*h)
         pixels = receive(sock, w*h)
     gray = [(77*r + 150*g + 29*b) // 256 for r, g, b in zip(*[iter(rgb)]*3)]
-    expected = gray if op == 1 else [255 if y >= t else 0 for y in gray]
+    expected = gray.copy()
+    if op == 2:
+        expected = [255 if y >= t else 0 for y in gray]
+    if op == 3:
+        for y in range(1, h - 1):
+            for x in range(1, w - 1):
+                i = y*w + x
+                window = [gray[i + dy + dx] for dy in (-w, 0, w) for dx in (-1, 0, 1)]
+                expected[i] = sorted(window)[4]
     assert pixels == bytes(expected)
 
 
@@ -58,9 +66,10 @@ else:
 
 check(31, 7, 1, 8, 0, True)
 check(513, 257, 2, 4, 128)
+check(89, 11, 3, 8, 0, True)
 for packet, code in [
     (request(1, 1, magic=b"XXXX"), 1), (request(1, 1, version=2), 1),
-    (request(0, 4), 1), (request(1, 1, op=3), 1),
+    (request(0, 4), 1), (request(1, 1, op=4), 1),
     (request(1, 1, jobs=0), 1), (request(1, 1, jobs=9), 1),
     (request(1, 1, size=4), 1), (request(8192, 8192), 2),
     (request(2**32-1, 2**32-1, size=3), 2)

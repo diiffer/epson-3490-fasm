@@ -27,6 +27,11 @@ handle_request:
     mov dword [level], -1
     cmp byte [operation], 1
     je .size
+    cmp byte [operation], 3
+    jne .threshold
+    mov dword [level], MEDIAN
+    jmp .size
+.threshold:
     cmp byte [operation], 2
     jne .invalid
     movzx eax, byte [param]

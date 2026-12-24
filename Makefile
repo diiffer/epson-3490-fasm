@@ -19,7 +19,7 @@ build/fixture: Tests/fixture.c | build
 build/test.ppm: build/fixture
 	./build/fixture > $@.tmp && mv $@.tmp $@
 
-test: all build/reference build/scan-pause build/server-pause
+test: all build/median-ref build/reference build/scan-pause build/server-pause
 	./build/smoke > build/test.txt
 	grep -Fx 'FASM x86-64 OK' build/test.txt
 	test "$$(wc -c < build/test.ppm)" -eq 29
@@ -38,10 +38,10 @@ build/binary.pgm: build/scan build/test.ppm
 	./build/scan build/test.ppm $@.tmp 128 && mv $@.tmp $@
 
 clean:
-	rm -f build/server build/server.o build/server-pause
+	rm -f build/median-ref build/server build/server.o build/server-pause
 	rm -f build/scan-pause build/pause.o
 	rm -f build/gray.pgm.tmp build/binary.pgm.tmp
-	rm -f build/main.o build/grayscale.o build/threshold.o build/scan build/reference build/gray.pgm build/binary.pgm
+	rm -f build/main.o build/grayscale.o build/threshold.o build/median.o build/scan build/reference build/gray.pgm build/binary.pgm
 	rm -f build/smoke build/smoke.o build/fixture build/test.ppm build/test.ppm.tmp build/test.txt
 
 build/main.o: Core/main.asm Core/ppm.asm Core/workers.asm | build
@@ -50,7 +50,7 @@ build/main.o: Core/main.asm Core/ppm.asm Core/workers.asm | build
 build/%.o: ImageProcessing/%.asm | build
 	fasm $< $@
 
-build/scan: build/main.o build/grayscale.o build/threshold.o
+build/scan: build/main.o build/grayscale.o build/threshold.o build/median.o
 	ld -z noexecstack $^ -o $@
 
 build/reference: Tests/reference.c | build
@@ -59,14 +59,17 @@ build/reference: Tests/reference.c | build
 build/pause.o: Tests/pause.asm | build
 	fasm $< $@
 
-build/scan-pause: build/main.o build/pause.o build/threshold.o
+build/scan-pause: build/main.o build/pause.o build/threshold.o build/median.o
 	ld -z noexecstack $^ -o $@
 
 build/server.o: Core/server.asm Core/protocol.asm Core/workers.asm | build
 	fasm $< $@
 
-build/server: build/server.o build/grayscale.o build/threshold.o
+build/server: build/server.o build/grayscale.o build/threshold.o build/median.o
 	ld -z noexecstack $^ -o $@
 
-build/server-pause: build/server.o build/pause.o build/threshold.o
+build/server-pause: build/server.o build/pause.o build/threshold.o build/median.o
 	ld -z noexecstack $^ -o $@
+
+build/median-ref: Tests/median.c | build
+	$(CC) $(CFLAGS) -O2 $< -o $@

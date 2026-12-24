@@ -1,4 +1,6 @@
+extrn median3
 MAX_WORKERS = 8
+MEDIAN = -2
 section '.data' writable
     level dd -1
     action dq cancel, 04000000h, sig_return, 0     ; SA_RESTORER
@@ -156,6 +158,8 @@ end if
 
 ; rdi — первый пиксель, rsi — количество пикселей
 process_pixels:
+    cmp dword [level], MEDIAN
+    je filter_rows
     mov rdx, rsi
     lea rsi, [rdi + rdi*2]
     add rsi, [pixels]
@@ -172,4 +176,82 @@ process_pixels:
     je .done
     jmp threshold
 .done:
+    ret
+
+; Переводим свою полосу и соседние строки в отдельный буфер Gray8
+filter_rows:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12, rdi            ; начало полосы в пикселях
+    mov r13, rsi            ; длина полосы
+    mov r14, r12
+    mov r15, r13
+    test r12, r12
+    jz .bottom
+    sub r14, [width]
+    add r15, [width]
+.bottom:
+    mov rax, [height]
+    imul rax, [width]
+    sub rax, r12
+    cmp rax, r13
+    je .allocate
+    add r15, [width]
+.allocate:
+    mov eax, 9
+    xor edi, edi
+    mov rsi, r15
+    mov edx, 3
+    mov r10d, 22h           ; MAP_PRIVATE | MAP_ANONYMOUS
+    mov r8, -1
+    xor r9d, r9d
+    syscall
+    test rax, rax
+    js .error
+    mov rbx, rax
+
+    mov rdi, rbx
+    lea rsi, [r14 + r14*2]
+    add rsi, [pixels]
+    mov rdx, r15
+    call grayscale
+
+    mov rdi, [gray]
+    add rdi, r12
+    mov rsi, rbx
+    add rsi, r12
+    sub rsi, r14
+    mov rcx, r13
+    rep movsb
+
+    ; Убираем из обработки только верх и низ всего изображения
+    mov rax, r15
+    xor edx, edx
+    div qword [width]
+    cmp rax, 3
+    jb .free
+    lea rcx, [rax - 2]
+    mov rdx, [width]
+    mov rdi, [gray]
+    add rdi, r14
+    add rdi, rdx
+    mov rsi, rbx
+    call median3
+.free:
+    mov eax, 11
+    mov rdi, rbx
+    mov rsi, r15
+    syscall
+    jmp .done
+.error:
+    mov byte [cancelled], 1
+.done:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
     ret
