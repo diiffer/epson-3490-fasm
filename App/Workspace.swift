@@ -58,13 +58,32 @@ final class Workspace: ObservableObject {
         }
     }
     @Published var showPages = false
-    private(set) var original: Frame?
-    @Published var edits = Edits()
-    @Published var history = [Edits]()
+    @Published private(set) var tabs = [ScanTab]()
+    @Published private(set) var activeID: UUID?
+    private var activeIndex: Int? { tabs.firstIndex { $0.id == activeID } }
+    var active: ScanTab? { activeIndex.map { tabs[$0] } }
+    var original: Frame? { active?.original }
+    var edits: Edits { active?.edits ?? Edits() }
+    var source: Frame? { active?.source }
+    var output: Frame? { active?.output }
+    var fraction: CGFloat {
+        get { active?.fraction ?? 0.5 }
+        set { if let i = activeIndex { tabs[i].fraction = newValue } }
+    }
+    var display: Display {
+        get { active?.display ?? .original }
+        set { if let i = activeIndex { tabs[i].display = newValue } }
+    }
+    @Published private var bedZoom: CGFloat = 1
+    var zoom: CGFloat {
+        get { showingBed ? bedZoom : active?.zoom ?? 1 }
+        set {
+            if showingBed { bedZoom = newValue }
+            else if let i = activeIndex { tabs[i].zoom = newValue }
+        }
+    }
     @Published var cropping = false
     @Published var cropRect = CGRect.zero
-    @Published var source: Frame?
-    @Published var output: Frame?
     @Published var overview: Frame?
     @Published var showingBed = false
     @Published var selection = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
@@ -73,24 +92,25 @@ final class Workspace: ObservableObject {
     @Published var filter = Filter.gray { didSet { defaults.set(filter.rawValue, forKey: "filter") } }
     @Published var threshold = 128.0 { didSet { defaults.set(threshold, forKey: "threshold") } }
     @Published var jobs = 4 { didSet { defaults.set(jobs, forKey: "jobs") } }
-    @Published var display = Display.original
-    @Published var title = "Рабочая область"
     @Published var note = "Готово к работе"
     @Published var error: String?
     @Published var task: String?
     @Published var request: ScanRequest?
-    @Published var zoom: CGFloat = 1
     @Published var lastFile: URL?
     private let queue = DispatchQueue(label: "scanline.processing", qos: .userInitiated)
     private let backend = Backend(binary: Bundle.main.resourceURL!.appendingPathComponent("server"))
-    let folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
+    static let defaultFolder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Scanline", isDirectory: true)
     var visible: Frame? { showingBed ? overview : display == .filtered ? output : source }
 
-    private let defaults = UserDefaults.standard
+    @Published var folder: URL {
+        didSet { defaults.set(folder, forKey: "scanFolder") }
+    }
+    private let defaults: UserDefaults
 
-    init() {
-        let stored = UserDefaults.standard
+    init(defaults stored: UserDefaults = .standard) {
+        defaults = stored
+        folder = stored.url(forKey: "scanFolder") ?? Self.defaultFolder
         if let f = Filter(rawValue: stored.string(forKey: "filter") ?? "") { filter = f }
         if let p = Paper(rawValue: stored.string(forKey: "paper") ?? ""), p != .custom { paper = p }
         let n = stored.integer(forKey: "jobs")
@@ -113,12 +133,18 @@ final class Workspace: ObservableObject {
         apply(next)
     }
 
+    enum Step { case change, undo, redo }
+
     func undoEdit() {
-        if let last = history.last { apply(last, undo: true) }
+        if let last = active?.history.last { apply(last, step: .undo) }
     }
 
-    func apply(_ value: Edits, undo: Bool = false) {
-        guard let original, task == nil else { return }
+    func redoEdit() {
+        if let next = active?.future.last { apply(next, step: .redo) }
+    }
+
+    func apply(_ value: Edits, step: Step = .change) {
+        guard let original, let id = activeID, task == nil, !showingBed else { return }
         cropping = false
         task = "Применение правок…"
         queue.async {
@@ -127,13 +153,8 @@ final class Workspace: ObservableObject {
                 self.task = nil
                 do {
                     let frame = try result.get()
-                    if undo { _ = self.history.popLast() }
-                    else { self.history.append(self.edits) }
-                    self.edits = value
-                    self.source = frame
-                    self.output = nil
-                    self.display = .original
-                    self.zoom = 1
+                    guard let i = self.tabs.firstIndex(where: { $0.id == id }) else { return }
+                    self.tabs[i].apply(value, frame: frame, step: step)
                     self.note = value == Edits() ? "Исходный снимок" : "Правки применены"
                 } catch { self.report(error) }
             }
@@ -149,69 +170,115 @@ final class Workspace: ObservableObject {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
         panel.canChooseDirectories = false
-        if panel.runModal() == .OK, let url = panel.url { load(url) }
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK { load(panel.urls) }
     }
 
-    func closeFile() {
-        guard source != nil, task == nil, !showingBed else { return }
-        original = nil
-        source = nil
-        output = nil
-        edits = Edits()
-        history.removeAll()
-        cropping = false
+    func select(_ id: UUID) {
+        guard task == nil, !cropping, let tab = tabs.first(where: { $0.id == id }) else { return }
+        activeID = id
+        showingBed = false
+        lastFile = tab.lastFile
+        note = tab.title
+    }
+
+    func cycle(_ delta: Int) {
+        guard let i = activeIndex else { return }
+        select(tabs[(i + delta + tabs.count) % tabs.count].id)
+    }
+
+    func move(_ id: UUID, to target: UUID) {
+        guard task == nil, !cropping, id != target,
+              let from = tabs.firstIndex(where: { $0.id == id }),
+              let to = tabs.firstIndex(where: { $0.id == target }) else { return }
+        let tab = tabs.remove(at: from)
+        tabs.insert(tab, at: to)
+    }
+
+    func closeFile(_ id: UUID) {
+        guard task == nil, !cropping, let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let wasActive = activeID == id
+        tabs.remove(at: i)
+        guard wasActive else { return }
         cropRect = .zero
-        display = .original
-        zoom = 1
-        lastFile = nil
-        title = "Рабочая область"
-        showingBed = overview != nil
-        note = "Файл закрыт"
+        if tabs.isEmpty {
+            activeID = nil
+            lastFile = nil
+            showingBed = overview != nil
+            note = "Файл закрыт"
+        } else {
+            select(tabs[min(i, tabs.count - 1)].id)
+        }
     }
 
-    func load(_ url: URL, button: EpsonButton? = nil) {
-        task = "Открытие изображения…"
+    func rename(_ id: UUID, stem: String) throws {
+        guard task == nil, let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let old = tabs[i].url
+        let name = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains(":"),
+              name.rangeOfCharacter(from: .controlCharacters) == nil else { throw Failure("Недопустимое имя файла") }
+        var url = old.deletingLastPathComponent().appendingPathComponent(name)
+        if !old.pathExtension.isEmpty { url.appendPathExtension(old.pathExtension) }
+        guard url != old else { return }
+        guard !FileManager.default.fileExists(atPath: url.path), !tabs.contains(where: { $0.url == url }) else {
+            throw Failure("Файл с таким именем уже существует")
+        }
+        try FileManager.default.moveItem(at: old, to: url)
+        tabs[i].url = url
+        if tabs[i].lastFile == old { tabs[i].lastFile = url }
+        if lastFile == old { lastFile = url }
+        note = "Файл переименован"
+    }
+
+    func load(_ urls: [URL], button: EpsonButton? = nil) {
+        guard !urls.isEmpty, task == nil, !cropping else { return }
+        var known = Set(tabs.map(\.url))
+        let files = urls.map { $0.standardizedFileURL }
+        let pending = files.filter { known.insert($0).inserted }
+        task = "Открытие файлов…"
         queue.async {
-            let frame = Result { try Frame.load(url) }
+            let results = pending.map { url in
+                Result { try autoreleasepool { ScanTab(url: url, frame: try Frame.load(url)) } }
+            }
             DispatchQueue.main.async {
                 self.task = nil
-                do {
-                    self.source = try frame.get()
-                    self.original = self.source
-                    self.edits = Edits()
-                    self.history.removeAll()
-                    self.cropping = false
-                    self.output = nil
-                    self.display = .original
-                    self.showingBed = false
-                    self.title = url.lastPathComponent
-                    self.zoom = 1
-                    self.lastFile = url
-                    self.note = "Оригинал открыт"
-                    switch button {
-                    case .pdf: self.addPage()
-                    case .copy:
-                        guard let frame = self.source else { return }
-                        let size = NSSize(width: Double(frame.w)*72/max(1, frame.dpi),
-                                          height: Double(frame.h)*72/max(1, frame.dpi))
-                        let view = NSImageView(frame: NSRect(origin: .zero, size: size))
-                        view.image = NSImage(cgImage: frame.image, size: size)
-                        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
-                        info.horizontalPagination = .fit
-                        info.verticalPagination = .fit
-                        let printJob = NSPrintOperation(view: view, printInfo: info)
-                        printJob.showsPrintPanel = true
-                        printJob.run()
-                    case .mail:
-                        guard let service = NSSharingService(named: .composeEmail),
-                              service.canPerform(withItems: [url]) else {
-                            self.error = "Нет почтовой программы. Скан сохранён в папке Scanline."
-                            return
-                        }
-                        service.perform(withItems: [url])
-                    default: break
+                var failed = [String]()
+                for (url, result) in zip(pending, results) {
+                    switch result {
+                    case .success(let tab): self.tabs.append(tab)
+                    case .failure(let error): failed.append(url.lastPathComponent + " — " + error.localizedDescription)
                     }
-                } catch { self.report(error) }
+                }
+                if !failed.isEmpty { self.error = failed.joined(separator: "\n") }
+                guard let tab = files.reversed().lazy.compactMap({ file in self.tabs.first { $0.url == file } }).first else {
+                    self.note = "Не удалось открыть файлы"
+                    return
+                }
+                self.select(tab.id)
+                let url = tab.url
+                switch button {
+                case .pdf: self.addPage()
+                case .copy:
+                    guard let frame = self.source else { return }
+                    let size = NSSize(width: Double(frame.w)*72/max(1, frame.dpi),
+                                      height: Double(frame.h)*72/max(1, frame.dpi))
+                    let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+                    view.image = NSImage(cgImage: frame.image, size: size)
+                    let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+                    info.horizontalPagination = .fit
+                    info.verticalPagination = .fit
+                    let printJob = NSPrintOperation(view: view, printInfo: info)
+                    printJob.showsPrintPanel = true
+                    printJob.run()
+                case .mail:
+                    guard let service = NSSharingService(named: .composeEmail),
+                          service.canPerform(withItems: [url]) else {
+                        self.error = "Нет почтовой программы. Скан сохранён в выбранной папке."
+                        return
+                    }
+                    service.perform(withItems: [url])
+                default: break
+                }
             }
         }
     }
@@ -232,7 +299,7 @@ final class Workspace: ObservableObject {
                     self.showingBed = true
                     self.zoom = 1
                     self.note = "Выдели нужную область мышью"
-                case .file(let url): self.load(url, button: button)
+                case .file(let url): self.load([url], button: button)
                 }
             } catch { self.report(error) }
         }
@@ -309,7 +376,9 @@ final class Workspace: ObservableObject {
                 self.request = nil
                 do {
                     try job.check()
-                    self.output = try result.get()
+                    guard let i = self.activeIndex else { return }
+                    self.tabs[i].output = try result.get()
+                    self.tabs[i].outputSaved = false
                     self.showingBed = false
                     self.display = .compare
                     self.note = mode.rawValue + (mode == .binary ? " · порог \(t)" : "") + " · FASM"
@@ -336,6 +405,7 @@ final class Workspace: ObservableObject {
 
     func savePDF() {
         let panel = NSSavePanel()
+        panel.directoryURL = folder
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "Документ.pdf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -358,8 +428,11 @@ final class Workspace: ObservableObject {
     func save() {
         guard let frame = display == .original ? source : output else { return }
         let panel = NSSavePanel()
+        guard let tab = active else { return }
+        let filtered = display != .original
+        panel.directoryURL = folder
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = URL(fileURLWithPath: title).deletingPathExtension().lastPathComponent
+        panel.nameFieldStringValue = tab.url.deletingPathExtension().lastPathComponent
             + (display == .original ? (edits == Edits() ? "-original.png" : "-edit.png") : "-result.png")
         if panel.runModal() == .OK, let url = panel.url {
             guard !FileManager.default.fileExists(atPath: url.path) else {
@@ -373,6 +446,11 @@ final class Workspace: ObservableObject {
                     self.task = nil
                     do {
                         try result.get()
+                        if let i = self.tabs.firstIndex(where: { $0.id == tab.id }) {
+                            self.tabs[i].lastFile = url
+                            self.tabs[i].savedEdits = tab.edits
+                            if filtered { self.tabs[i].outputSaved = true }
+                        }
                         self.lastFile = url
                         self.note = "PNG сохранён"
                     } catch { self.report(error) }

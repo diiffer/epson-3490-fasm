@@ -29,7 +29,10 @@ struct EditingBar: View {
                     .sheet(isPresented: $showColor) { ColorPanel(model: model) }
                 Divider().frame(height: 16)
                 Button { model.undoEdit() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .keyboardShortcut("z").disabled(model.history.isEmpty).help("Отменить правку")
+                    .keyboardShortcut("z").disabled(model.active?.history.isEmpty != false).help("Отменить правку")
+                Button { model.redoEdit() } label: { Image(systemName: "arrow.uturn.forward") }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(model.active?.future.isEmpty != false).help("Повторить правку (⇧⌘Z)")
                 Button { model.apply(Edits()) } label: { Text("Сбросить") }
                     .disabled(model.edits == Edits()).help("Вернуть исходный снимок")
                 Spacer()

@@ -28,7 +28,6 @@ struct PreviewCanvas: View {
     @ObservedObject var model: Workspace
     @ObservedObject var scanner: Scanner
     @State private var initialZoom: CGFloat?
-    @State private var fraction = 0.5
     @State private var dragging = false
 
     var body: some View {
@@ -46,18 +45,18 @@ struct PreviewCanvas: View {
                                 selection(w, h)
                             } else if model.display == .compare, let result = model.output {
                                 Image(decorative: result.image, scale: 1).resizable().frame(width: w, height: h)
-                                    .mask(alignment: .trailing) { Rectangle().frame(width: w*(1-fraction)) }
-                                Rectangle().fill(accent).frame(width: 2, height: h).offset(x: w*fraction-1)
+                                    .mask(alignment: .trailing) { Rectangle().frame(width: w*(1-model.fraction)) }
+                                Rectangle().fill(accent).frame(width: 2, height: h).offset(x: w*model.fraction-1)
                                 Image(systemName: "arrow.left.and.right").foregroundStyle(.black)
-                                    .padding(8).background(accent, in: Circle()).position(x: w*fraction, y: h/2)
+                                    .padding(8).background(accent, in: Circle()).position(x: w*model.fraction, y: h/2)
                                 Color.clear.frame(width: w, height: h).contentShape(Rectangle())
                                     .gesture(DragGesture(minimumDistance: 0).onChanged {
-                                        fraction = min(1, max(0, $0.location.x/w))
+                                        model.fraction = min(1, max(0, $0.location.x/w))
                                     })
                             }
                         }.frame(width: w, height: h).shadow(color: .black.opacity(0.32), radius: 10)
                         .padding(30).frame(minWidth: geo.size.width, minHeight: geo.size.height)
-                    }
+                    }.id(model.showingBed ? nil : model.activeID)
                 }
             } else { EmptyCanvas(model: model) }
             if model.display == .compare && !model.showingBed && model.output != nil {
@@ -79,8 +78,9 @@ struct PreviewCanvas: View {
             model.zoom = min(6, max(1, (initialZoom ?? 1) * value.magnification))
         }.onEnded { _ in initialZoom = nil })
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first, url.isFileURL, model.task == nil, !scanner.active else { return false }
-            model.load(url)
+            guard !urls.isEmpty, urls.allSatisfy(\.isFileURL), model.task == nil,
+                  !scanner.active, !scanner.switching, !model.cropping else { return false }
+            model.load(urls)
             return true
         } isTargeted: { dragging = $0 }
     }

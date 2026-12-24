@@ -33,10 +33,13 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard workspace?.pdfChanged == true else { return .terminateNow }
+        let documents = workspace?.tabs.filter(\.dirty).count ?? 0
+        let pdf = workspace?.pdfChanged == true
+        guard pdf || documents > 0 else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "Есть несохранённые страницы PDF"
-        alert.informativeText = "После выхода черновик будет удалён. Исходные снимки останутся."
+        alert.messageText = "Есть несохранённые изменения"
+        alert.informativeText = (documents > 0 ? "Вкладок с правками: \(documents). " : "")
+            + (pdf ? "Черновик PDF будет удалён. " : "") + "Исходные снимки останутся."
         alert.addButton(withTitle: "Вернуться")
         alert.addButton(withTitle: "Выйти без сохранения")
         if alert.runModal() == .alertSecondButtonReturn { return .terminateNow }
@@ -68,14 +71,13 @@ struct Scanline: App {
                 }
         }.defaultSize(width: 1190, height: 795)
         .windowResizability(.contentMinSize)
+        Settings { Preferences(model: model, scanner: scanner) }
     }
 }
 
 struct Studio: View {
     @ObservedObject var model: Workspace
     @ObservedObject var scanner: Scanner
-    @State private var confirmClose = false
-    @State private var hoveringClose = false
     @State private var pressed: EpsonButton?
     var busy: Bool { scanner.active || scanner.switching || model.task != nil }
     var body: some View {
@@ -94,6 +96,7 @@ struct Studio: View {
             }
         }
         .padding(6).background(Graphite.base)
+        .background(TabKeys(model: model, scanner: scanner))
         .preferredColorScheme(.dark).tint(accent)
         .onReceive(scanner.presses) { key in
             guard !busy, !model.cropping, !model.showPages, model.error == nil,
@@ -274,55 +277,25 @@ struct Studio: View {
 
     var toolbar: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 7) {
-                Image(systemName: model.showingBed ? "viewfinder" : "doc")
-                    .foregroundStyle(Graphite.cyan)
-                Text(model.showingBed ? "Обзор" : model.title)
-                    .lineLimit(1).truncationMode(.middle).foregroundStyle(accent)
-                if model.source != nil && !model.showingBed {
-                    Button {
-                        if model.edits != Edits() || model.output != nil { confirmClose = true }
-                        else { model.closeFile() }
-                    } label: {
-                        Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(hoveringClose ? Color.white : Graphite.label)
-                            .frame(width: 20, height: 20)
-                            .background(.white.opacity(hoveringClose ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 4))
-                            .contentShape(Rectangle())
-                    }
-                    .fixedSize().onHover { hoveringClose = $0 }
-                    .help("Закрыть файл").accessibilityLabel("Закрыть файл")
-                    .alert("Закрыть файл?", isPresented: $confirmClose) {
-                        Button("Отмена", role: .cancel) {}
-                        Button("Закрыть", role: .destructive) { model.closeFile() }
-                    } message: {
-                        Text("Несохранённые правки будут потеряны. Исходный файл и страницы PDF останутся.")
-                    }
-                }
-            }.padding(.leading, 13).padding(.trailing, 8).frame(height: 36)
-                .background(Graphite.selected, in: UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
-                .overlay(alignment: .bottom) { Rectangle().fill(accent).frame(height: 1) }
-                .padding(.top, 6).layoutPriority(-1)
+            TabStrip(model: model)
             Button(action: model.open) { Image(systemName: "folder") }.accessibilityLabel("Открыть файл").help("Открыть файл (⌘O)")
                 .keyboardShortcut("o")
             if model.overview != nil && model.source != nil {
                 Button(model.showingBed ? "К снимку" : "К обзору") {
                     model.showingBed.toggle()
-                    model.zoom = 1
                 }
             }
-            Spacer()
             if !model.showingBed && model.output != nil {
                 Picker("Просмотр", selection: $model.display) {
                     ForEach(Display.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 265)
+                }.labelsHidden().frame(width: 120)
             }
-            Spacer()
+            SettingsLink { Image(systemName: "gearshape") }.help("Настройки (⌘,)")
             Button(action: model.save) { Label("Экспорт PNG", systemImage: "square.and.arrow.down") }
                 .keyboardShortcut("s").disabled(model.source == nil || model.showingBed)
                 .help(model.display == .original ? "Сохранить снимок с правками" : "Сохранить результат обработки")
         }.buttonStyle(.plain).foregroundStyle(Graphite.label).disabled(busy)
-            .padding(.leading, 7).padding(.trailing, 16).frame(height: 42)
+            .lineLimit(1).padding(.leading, 7).padding(.trailing, 16).frame(height: 42)
     }
 
     var footer: some View {

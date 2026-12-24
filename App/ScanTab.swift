@@ -1,0 +1,47 @@
+import Foundation
+
+struct ScanTab: Identifiable {
+    let id = UUID()
+    var url: URL
+    var lastFile: URL
+    let original: Frame
+    var source: Frame
+    var output: Frame?
+    var display = Display.original
+    var zoom: CGFloat = 1
+    var fraction: CGFloat = 0.5
+    var edits = Edits()
+    var savedEdits = Edits()
+    var outputSaved = false
+    var history = [Edits]()
+    var future = [Edits]()
+
+    var title: String { url.lastPathComponent }
+    var dirty: Bool { (edits != Edits() && edits != savedEdits) || (output != nil && !outputSaved) }
+
+    init(url: URL, frame: Frame) {
+        self.url = url
+        lastFile = url
+        original = frame
+        source = frame
+    }
+
+    mutating func apply(_ value: Edits, frame: Frame, step: Workspace.Step) {
+        switch step {
+        case .undo:
+            history.removeLast()
+            future.append(edits)
+        case .redo:
+            future.removeLast()
+            history.append(edits)
+        case .change:
+            future.removeAll()
+            history.append(edits)
+        }
+        source = frame
+        edits = value
+        output = nil
+        display = .original
+        zoom = 1
+    }
+}
