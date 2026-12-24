@@ -25,7 +25,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     @Published var active = false
     @Published var message = ""
     @Published var progress: Double = 0
-    @Published var dpi = [72, 150, 300, 600]
+    @Published var dpi = [72, 150, 200, 300, 400, 600, 1200, 1600, 2400, 3200]
     @Published var bed = CGSize(width: 8.5, height: 11.7)
 
     override init() {

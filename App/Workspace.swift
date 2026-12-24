@@ -38,16 +38,21 @@ enum Display: String, CaseIterable {
 }
 
 final class Workspace: ObservableObject {
+    private var original: Frame?
+    @Published var edits = Edits()
+    @Published var history = [Edits]()
+    @Published var cropping = false
+    @Published var cropRect = CGRect.zero
     @Published var source: Frame?
     @Published var output: Frame?
     @Published var overview: Frame?
     @Published var showingBed = false
     @Published var selection = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
-    @Published var paper = Paper.a4
-    @Published var dpi = 300
-    @Published var filter = Filter.gray
-    @Published var threshold = 128.0
-    @Published var jobs = 4
+    @Published var paper = Paper.a4 { didSet { defaults.set(paper.rawValue, forKey: "paper") } }
+    @Published var dpi = 300 { didSet { defaults.set(dpi, forKey: "dpi") } }
+    @Published var filter = Filter.gray { didSet { defaults.set(filter.rawValue, forKey: "filter") } }
+    @Published var threshold = 128.0 { didSet { defaults.set(threshold, forKey: "threshold") } }
+    @Published var jobs = 4 { didSet { defaults.set(jobs, forKey: "jobs") } }
     @Published var display = Display.original
     @Published var title = "Рабочая область"
     @Published var note = "Готово к работе"
@@ -61,6 +66,59 @@ final class Workspace: ObservableObject {
     let folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Scanline", isDirectory: true)
     var visible: Frame? { showingBed ? overview : display == .filtered ? output : source }
+
+    private let defaults = UserDefaults.standard
+
+    init() {
+        let stored = UserDefaults.standard
+        if let f = Filter(rawValue: stored.string(forKey: "filter") ?? "") { filter = f }
+        if let p = Paper(rawValue: stored.string(forKey: "paper") ?? ""), p != .custom { paper = p }
+        let n = stored.integer(forKey: "jobs")
+        if (1...8).contains(n) { jobs = n }
+        let d = stored.integer(forKey: "dpi")
+        if [72, 150, 200, 300, 400, 600, 1200, 1600, 2400, 3200].contains(d) { dpi = d }
+        if let t = stored.object(forKey: "threshold") as? Double, (0...255).contains(t) { threshold = t }
+    }
+
+    func beginCrop() {
+        showingBed = false
+        display = .original
+        cropRect = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        cropping = true
+    }
+
+    func edit(_ change: (inout Edits) -> Void) {
+        var next = edits
+        change(&next)
+        apply(next)
+    }
+
+    func undoEdit() {
+        if let last = history.last { apply(last, undo: true) }
+    }
+
+    func apply(_ value: Edits, undo: Bool = false) {
+        guard let original, task == nil else { return }
+        cropping = false
+        task = "Применение правок…"
+        queue.async {
+            let result = Result { try value.apply(to: original) }
+            DispatchQueue.main.async {
+                self.task = nil
+                do {
+                    let frame = try result.get()
+                    if undo { _ = self.history.popLast() }
+                    else { self.history.append(self.edits) }
+                    self.edits = value
+                    self.source = frame
+                    self.output = nil
+                    self.display = .original
+                    self.zoom = 1
+                    self.note = value == Edits() ? "Исходный снимок" : "Правки применены"
+                } catch { self.report(error) }
+            }
+        }
+    }
 
     func report(_ e: Error) {
         if e is CancellationError { note = "Отменено" }
@@ -82,6 +140,10 @@ final class Workspace: ObservableObject {
                 self.task = nil
                 do {
                     self.source = try frame.get()
+                    self.original = self.source
+                    self.edits = Edits()
+                    self.history.removeAll()
+                    self.cropping = false
                     self.output = nil
                     self.display = .original
                     self.showingBed = false
@@ -105,6 +167,7 @@ final class Workspace: ObservableObject {
             do {
                 switch try result.get() {
                 case .overview(let frame):
+                    self.cropping = false
                     self.overview = frame
                     self.showingBed = true
                     self.zoom = 1
@@ -150,7 +213,7 @@ final class Workspace: ObservableObject {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = URL(fileURLWithPath: title).deletingPathExtension().lastPathComponent
-            + (display == .original ? "-original.png" : "-result.png")
+            + (display == .original ? (edits == Edits() ? "-original.png" : "-edit.png") : "-result.png")
         if panel.runModal() == .OK, let url = panel.url {
             guard !FileManager.default.fileExists(atPath: url.path) else {
                 error = "Файл уже существует. Выбери другое имя, чтобы сохранить обе версии."

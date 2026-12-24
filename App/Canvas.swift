@@ -52,6 +52,7 @@ struct EmptyCanvas: View {
 struct PreviewCanvas: View {
     @ObservedObject var model: Workspace
     @ObservedObject var scanner: Scanner
+    @State private var initialZoom: CGFloat?
     @State private var fraction = 0.5
     @State private var dragging = false
 
@@ -73,7 +74,7 @@ struct PreviewCanvas: View {
                     ScrollView([.horizontal, .vertical]) {
                         ZStack(alignment: .topLeading) {
                             Image(decorative: frame.image, scale: 1).resizable().frame(width: w, height: h)
-                            if model.showingBed {
+                            if model.showingBed || model.cropping {
                                 selection(w, h)
                             } else if model.display == .compare, let result = model.output {
                                 Image(decorative: result.image, scale: 1).resizable().frame(width: w, height: h)
@@ -93,6 +94,11 @@ struct PreviewCanvas: View {
             } else { EmptyCanvas(model: model) }
             if dragging { RoundedRectangle(cornerRadius: 12).stroke(mintInk, lineWidth: 3).padding(10) }
         }
+        .simultaneousGesture(MagnifyGesture().onChanged { value in
+            guard model.visible != nil else { return }
+            if initialZoom == nil { initialZoom = model.zoom }
+            model.zoom = min(6, max(1, (initialZoom ?? 1) * value.magnification))
+        }.onEnded { _ in initialZoom = nil })
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, url.isFileURL, model.task == nil, !scanner.active else { return false }
             model.load(url)
@@ -101,8 +107,8 @@ struct PreviewCanvas: View {
     }
 
     private func selection(_ w: CGFloat, _ h: CGFloat) -> some View {
-        let bed = scanner.bed
-        let box = model.paper.rect(bed: bed, selection: model.selection)
+        let bed = model.cropping ? CGSize(width: 1, height: 1) : scanner.bed
+        let box = (model.cropping ? model.cropRect : model.paper.rect(bed: bed, selection: model.selection))
             .intersection(CGRect(origin: .zero, size: bed))
             .applying(CGAffineTransform(scaleX: w/bed.width, y: h/bed.height))
         return ZStack(alignment: .topLeading) {
@@ -117,8 +123,9 @@ struct PreviewCanvas: View {
                               width: d.translation.width, height: d.translation.height)
                 .standardized.intersection(CGRect(x: 0, y: 0, width: w, height: h))
             if rect.width >= 4 && rect.height >= 4 {
-                model.selection = rect.applying(CGAffineTransform(scaleX: 1/w, y: 1/h))
-                model.paper = .custom
+                let area = rect.applying(CGAffineTransform(scaleX: 1/w, y: 1/h))
+                if model.cropping { model.cropRect = area }
+                else { model.selection = area; model.paper = .custom }
             }
         })
     }

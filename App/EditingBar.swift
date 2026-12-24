@@ -1,0 +1,32 @@
+import SwiftUI
+
+struct EditingBar: View {
+    @ObservedObject var model: Workspace
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if model.cropping {
+                Text("Выдели область на снимке").font(.callout)
+                Spacer()
+                Button("Отмена") { model.cropping = false }.keyboardShortcut(.cancelAction)
+                Button("Обрезать") {
+                    model.edit { $0.trim(model.cropRect) }
+                }.buttonStyle(.borderedProminent).keyboardShortcut(.return)
+            } else {
+                Button { model.beginCrop() } label: { Label("Обрезать", systemImage: "crop") }
+                    .keyboardShortcut("k").help("Выбрать часть снимка")
+                Button { model.edit { $0.rotate(right: false) } } label: { Image(systemName: "rotate.left") }
+                    .help("Повернуть влево")
+                Button { model.edit { $0.rotate(right: true) } } label: { Image(systemName: "rotate.right") }
+                    .help("Повернуть вправо")
+                Divider().frame(height: 16)
+                Button { model.undoEdit() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .keyboardShortcut("z").disabled(model.history.isEmpty).help("Отменить правку")
+                Button { model.apply(Edits()) } label: { Text("Сбросить") }
+                    .disabled(model.edits == Edits()).help("Вернуть исходный снимок")
+                Spacer()
+                Text(model.title).font(.caption).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+            }
+        }.buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 38)
+    }
+}

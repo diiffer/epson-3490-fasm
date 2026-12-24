@@ -33,10 +33,14 @@ struct Studio: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                sidebar.frame(width: 298).background(Color(nsColor: .windowBackgroundColor))
+                sidebar.disabled(model.cropping).frame(width: 298).background(Color(nsColor: .windowBackgroundColor))
                 Divider()
                 VStack(spacing: 0) {
-                    toolbar
+                    toolbar.disabled(model.cropping)
+                    if model.source != nil && !model.showingBed {
+                        Divider()
+                        EditingBar(model: model).disabled(busy)
+                    }
                     PreviewCanvas(model: model, scanner: scanner)
                         .disabled(busy)
                     footer
@@ -191,11 +195,11 @@ struct Studio: View {
                 Text("\(frame.w) × \(frame.h) px  ·  \(Int(frame.dpi)) dpi").monospacedDigit()
                 Divider().frame(height: 15)
                 Button { model.zoom = max(1, model.zoom - 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
-                    .disabled(model.zoom == 1)
-                Button(model.zoom == 1 ? "Вписать" : "×\(model.zoom.formatted())") { model.zoom = 1 }
-                    .frame(width: 54)
+                    .disabled(model.zoom == 1).keyboardShortcut("-")
+                Button(model.zoom == 1 ? "Вписать" : "×\(Double(model.zoom).formatted(.number.precision(.fractionLength(1))))") { model.zoom = 1 }
+                    .frame(width: 54).keyboardShortcut("0")
                 Button { model.zoom = min(6, model.zoom + 0.5) } label: { Image(systemName: "plus.magnifyingglass") }
-                    .disabled(model.zoom == 6)
+                    .disabled(model.zoom == 6).keyboardShortcut("=")
             }
         }.buttonStyle(.plain).foregroundStyle(.secondary).font(.system(size: 12))
         .padding(.horizontal, 18).frame(height: 42)
