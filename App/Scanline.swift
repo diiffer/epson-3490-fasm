@@ -37,13 +37,13 @@ struct Scanline: App {
     var body: some Scene {
         Window("Scanline", id: "main") {
             Studio(model: model, scanner: scanner)
-                .frame(minWidth: 945, minHeight: 680)
+                .frame(minWidth: 980, minHeight: 670)
                 .onAppear {
                     lifecycle.workspace = model
                     lifecycle.scanner = scanner
                     lifecycle.reopen = { [openWindow] in openWindow(id: "main") }
                 }
-        }.defaultSize(width: 1130, height: 765)
+        }.defaultSize(width: 1190, height: 795)
         .windowResizability(.contentMinSize)
     }
 }
@@ -55,7 +55,7 @@ struct Studio: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                sidebar.disabled(model.cropping).frame(width: 298).background(Color(nsColor: .windowBackgroundColor))
+                sidebar.disabled(model.cropping).frame(width: 302).background(Color(nsColor: .windowBackgroundColor))
                 Divider()
                 VStack(spacing: 0) {
                     toolbar.disabled(model.cropping)
@@ -94,8 +94,19 @@ struct Studio: View {
                     Text("Scanline").font(.system(size: 20, weight: .bold, design: .rounded))
                     Text("Epson Perfection 3490 Photo").font(.system(size: 12)).foregroundStyle(.secondary)
                 }
-            }.padding(.bottom, 22)
+            }.padding(18)
             Divider()
+            ScrollView {
+                settings.padding(.horizontal, 18).padding(.bottom, 16)
+            }
+            primaryAction.padding(.horizontal, 18).padding(.vertical, 12)
+            Divider()
+            documentBox.padding(16)
+        }
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
                 section("СКАНЕР")
                 Spacer()
@@ -119,12 +130,26 @@ struct Studio: View {
                         ForEach(scanner.dpi, id: \.self) { Text("\($0) dpi").tag($0) }
                     }.labelsHidden().frame(width: 142)
                 }
+                let area = model.paper.rect(bed: scanner.bed, selection: model.selection)
+                let w = Int((area.width * CGFloat(model.dpi)).rounded())
+                let h = Int((area.height * CGFloat(model.dpi)).rounded())
+                let large = w*h*3 > limit
+                HStack {
+                    Text("\(w) × \(h) px")
+                    Spacer()
+                    Text("\(Double(w*h*3)/1048576, specifier: "%.1f") МиБ")
+                }.font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(large ? Color.orange : Color.secondary)
+                if large {
+                    Text("Лимит 128 МиБ. Выбери меньше dpi или выдели фрагмент на обзоре.")
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
                 Button { model.capture(scanner, overviewOnly: true) } label: {
                     Label("Обзор планшета", systemImage: "viewfinder").frame(maxWidth: .infinity)
                 }.controlSize(.large)
                 Button { model.capture(scanner, overviewOnly: false) } label: {
                     Label("Сканировать", systemImage: "scanner").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut("r")
+                }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut("r").disabled(large)
             }.disabled(!scanner.connected || busy)
             Divider().padding(.vertical, 20)
             HStack {
@@ -136,11 +161,15 @@ struct Studio: View {
             ForEach(Filter.allCases, id: \.self) { mode in
                 Button { model.filter = mode } label: {
                     HStack {
-                        Image(systemName: mode.icon).frame(width: 21)
-                        Text(mode.rawValue)
+                        Image(systemName: mode.icon).frame(width: 25)
+                            .foregroundStyle(model.filter == mode ? Color.primary : Color.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(mode.rawValue).fontWeight(.medium)
+                            Text(mode.hint).font(.caption).foregroundStyle(.secondary)
+                        }
                         Spacer()
                         if model.filter == mode { Image(systemName: "checkmark").fontWeight(.semibold) }
-                    }.padding(.horizontal, 10).frame(height: 34)
+                    }.padding(.horizontal, 10).frame(height: 48)
                     .background(model.filter == mode ? accent.opacity(0.15) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(busy)
@@ -158,31 +187,50 @@ struct Studio: View {
                 Stepper("\(model.jobs)", value: $model.jobs, in: 1...8)
                     .monospacedDigit().fixedSize()
             }.padding(.top, 15).disabled(busy)
-            Spacer(minLength: 14)
-            HStack {
-                Button(action: model.addPage) { Label("В PDF", systemImage: "doc.badge.plus") }
-                    .disabled(model.source == nil || model.showingBed).keyboardShortcut("d")
-                Spacer()
-                Button("Страницы (\(model.pages.count))") { model.showPages = true }
-            }.disabled(busy).padding(.bottom, 12)
-            if busy {
-                Button(role: .cancel) {
-                    if scanner.active { scanner.cancel() } else { model.request?.cancel() }
-                } label: {
-                    Label("Отменить", systemImage: "xmark.circle").frame(maxWidth: .infinity)
-                }.disabled(!scanner.active && model.request == nil).keyboardShortcut(.cancelAction).controlSize(.large)
-            } else {
-                Button(action: model.process) {
-                    Label("Обработать", systemImage: "wand.and.stars").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
-                .disabled(model.source == nil || model.showingBed).keyboardShortcut(.return)
-            }
-        }.padding(20)
+        }
+    }
+
+    @ViewBuilder private var primaryAction: some View {
+        if busy {
+            Button(role: .cancel) {
+                if scanner.active { scanner.cancel() } else { model.request?.cancel() }
+            } label: {
+                Label("Отменить", systemImage: "xmark.circle").frame(maxWidth: .infinity)
+            }.disabled(!scanner.active && model.request == nil).keyboardShortcut(.cancelAction).controlSize(.large)
+        } else {
+            Button(action: model.process) {
+                Label("Обработать", systemImage: "wand.and.stars").frame(maxWidth: .infinity)
+            }.buttonStyle(.borderedProminent).controlSize(.large)
+            .disabled(model.source == nil || model.showingBed).keyboardShortcut(.return)
+        }
+    }
+
+    private var documentBox: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { model.showPages = true } label: {
+                HStack {
+                    Image(systemName: "doc.on.doc.fill").font(.title2).foregroundStyle(accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Документ PDF").fontWeight(.semibold)
+                        Text("Страниц: \(model.pages.count)" + (model.pdfChanged ? " · Черновик" : ""))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let page = model.pages.last {
+                        Image(decorative: page.thumbnail, scale: 1).resizable().scaledToFit().frame(width: 30, height: 34)
+                    }
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button(action: model.addPage) {
+                Label("В PDF", systemImage: "doc.badge.plus").frame(maxWidth: .infinity)
+            }.disabled(model.source == nil || model.showingBed).keyboardShortcut("d")
+        }.disabled(busy)
     }
 
     var toolbar: some View {
         HStack(spacing: 12) {
-            Button(action: model.open) { Label("Открыть", systemImage: "folder") }
+            Button(action: model.open) { Image(systemName: "folder") }.help("Открыть файл (⌘O)")
                 .keyboardShortcut("o")
             if model.overview != nil && model.source != nil {
                 Button(model.showingBed ? "К снимку" : "К обзору") {
@@ -197,7 +245,7 @@ struct Studio: View {
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 265)
             }
             Spacer()
-            Button(action: model.save) { Label("Сохранить PNG", systemImage: "square.and.arrow.down") }
+            Button(action: model.save) { Label("Экспорт PNG", systemImage: "square.and.arrow.down") }
                 .keyboardShortcut("s").disabled(model.source == nil || model.showingBed)
                 .help(model.display == .original ? "Сохранить оригинал" : "Сохранить результат обработки")
         }.controlSize(.regular).disabled(busy).padding(.horizontal, 18).frame(height: 58)
@@ -217,7 +265,7 @@ struct Studio: View {
                         Image(systemName: "folder")
                     }.buttonStyle(.plain).help("Показать в Finder")
                 }
-                Text(model.note).lineLimit(1).truncationMode(.middle)
+                Text(model.showingBed ? "Выдели область на планшете" : model.note).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
             if let frame = model.visible {

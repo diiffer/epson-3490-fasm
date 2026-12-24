@@ -6,10 +6,18 @@ enum Filter: String, CaseIterable {
     case binary = "Чёрно-белый"
     case median = "Медиана 3×3"
 
+    var hint: String {
+        switch self {
+        case .gray: return "Сохранить полутона"
+        case .binary: return "Выделить текст и линии"
+        case .median: return "Убрать точечный шум"
+        }
+    }
+
     var icon: String {
         switch self {
         case .gray: return "circle.lefthalf.filled"
-        case .binary: return "circle.righthalf.filled.inverse"
+        case .binary: return "circle.lefthalf.striped.horizontal"
         case .median: return "square.grid.3x3"
         }
     }

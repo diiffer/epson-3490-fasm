@@ -92,6 +92,17 @@ struct PreviewCanvas: View {
                     }
                 }
             } else { EmptyCanvas(model: model) }
+            if model.display == .compare && !model.showingBed && model.output != nil {
+                VStack {
+                    HStack {
+                        Text("До")
+                        Spacer()
+                        Text("После")
+                    }.font(.caption.bold()).foregroundStyle(.white)
+                     .padding(.horizontal, 18).padding(.top, 8)
+                    Spacer()
+                }.allowsHitTesting(false)
+            }
             if dragging { RoundedRectangle(cornerRadius: 12).stroke(mintInk, lineWidth: 3).padding(10) }
         }
         .simultaneousGesture(MagnifyGesture().onChanged { value in
@@ -114,6 +125,14 @@ struct PreviewCanvas: View {
         return ZStack(alignment: .topLeading) {
             Path { p in p.addRect(CGRect(x: 0, y: 0, width: w, height: h)); p.addRect(box) }
                 .fill(.black.opacity(0.48), style: FillStyle(eoFill: true))
+            Path { p in
+                for f in [CGFloat(1)/3, CGFloat(2)/3] {
+                    p.move(to: CGPoint(x: box.minX + box.width*f, y: box.minY))
+                    p.addLine(to: CGPoint(x: box.minX + box.width*f, y: box.maxY))
+                    p.move(to: CGPoint(x: box.minX, y: box.minY + box.height*f))
+                    p.addLine(to: CGPoint(x: box.maxX, y: box.minY + box.height*f))
+                }
+            }.stroke(.white.opacity(0.55), lineWidth: 1)
             Rectangle().stroke(mintInk, lineWidth: 2).frame(width: box.width, height: box.height)
                 .offset(x: box.minX, y: box.minY)
         }
