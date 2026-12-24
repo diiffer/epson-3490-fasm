@@ -2,7 +2,7 @@ CC = gcc
 CFLAGS = -std=c11 -g -Wall -Wextra -Wpedantic
 
 .PHONY: all test demo clean
-all: build/smoke build/test.ppm
+all: build/scan build/smoke build/test.ppm
 
 build:
 	mkdir -p build
@@ -19,13 +19,35 @@ build/fixture: Tests/fixture.c | build
 build/test.ppm: build/fixture
 	./build/fixture > $@.tmp && mv $@.tmp $@
 
-test: all
+test: all build/reference
 	./build/smoke > build/test.txt
 	grep -Fx 'FASM x86-64 OK' build/test.txt
 	test "$$(wc -c < build/test.ppm)" -eq 29
+	bash Tests/test.sh
 
-demo: all
-	./build/smoke
+demo: build/gray.pgm build/binary.pgm
+	od -An -tu1 -j11 build/gray.pgm
+	od -An -tu1 -j11 build/binary.pgm
+
+build/gray.pgm: build/scan build/test.ppm
+	./build/scan build/test.ppm $@.tmp && mv $@.tmp $@
+
+build/binary.pgm: build/scan build/test.ppm
+	./build/scan build/test.ppm $@.tmp 128 && mv $@.tmp $@
 
 clean:
+	rm -f build/gray.pgm.tmp build/binary.pgm.tmp
+	rm -f build/main.o build/grayscale.o build/threshold.o build/scan build/reference build/gray.pgm build/binary.pgm
 	rm -f build/smoke build/smoke.o build/fixture build/test.ppm build/test.ppm.tmp build/test.txt
+
+build/main.o: Core/main.asm Core/ppm.asm | build
+	fasm $< $@
+
+build/%.o: ImageProcessing/%.asm | build
+	fasm $< $@
+
+build/scan: build/main.o build/grayscale.o build/threshold.o
+	ld -z noexecstack $^ -o $@
+
+build/reference: Tests/reference.c | build
+	$(CC) $(CFLAGS) $< -o $@
