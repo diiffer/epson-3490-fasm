@@ -74,3 +74,27 @@ swiftc Tools/ScannerCheck.swift -o build/scanner-check
 ```
 
 Режим info открывает сессию и выводит возможности. Команда `./build/scanner-check preview` запускает обзор. Команда `./build/scanner-check scan` запрашивает цветной TIFF 300 dpi с участка 3 × 3 дюйма. Файлы в scans/ исключены из Git. При скрежете или упоре каретки выключи питание и проверь механику.
+
+## Сканирование A4 и обработка на FASM
+
+В терминале macOS из корня проекта собери обе утилиты и запусти сканирование листа 210 × 297 мм при 300 dpi.
+
+```bash
+mkdir -p build
+swiftc Tools/ScannerCheck.swift -o build/scanner-check
+swiftc -O Tools/ToPPM.swift -o build/to-ppm
+./build/scanner-check a4
+```
+
+После успешного сканирования в zsh выбери последний TIFF A4 и запусти оба режима. ToPPM сохраняет рядом с оригиналом файл P6 в sRGB.
+
+```zsh
+files=(scans/a4-*.tiff(om[1]))
+base=${files[1]:r}
+./build/to-ppm "$base.tiff"
+./run_fasm.sh make build/scan
+./run_fasm.sh ./build/scan "$base.ppm" "$base-gray.pgm"
+./run_fasm.sh ./build/scan "$base.ppm" "$base-bw.pgm" 128
+```
+
+Результаты остаются в scans/. Для повторной обработки того же PPM укажи новые имена выходных файлов.
