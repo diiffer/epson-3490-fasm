@@ -11,7 +11,7 @@ struct AppFlow {
         let engine = Backend(binary: root.appendingPathComponent("Scanline.app/Contents/Resources/server"))
         defer { engine.stop() }
         let job = ScanRequest()
-        let port = try engine.start(job)
+        let session = try engine.start(job)
         let file = dir.appendingPathComponent("colors.png")
         let bytes: [UInt8] = [255,0,0,255, 0,255,0,255, 0,0,255,255, 0,0,0,255,
                               255,255,255,255, 128,128,128,255, 80,80,80,255, 10,10,10,255, 85,85,85,255]
@@ -26,7 +26,7 @@ struct AppFlow {
         let gray: [UInt8] = [76,149,28,0,255,128,80,10,85]
         for mode in 1...3 {
             let out = try job.process(rgb, width: 3, height: 3, jobs: 4, threshold: mode == 2 ? 128 : nil,
-                                      median: mode == 3, port: port)
+                                      median: mode == 3, session: session)
             var expected = gray
             if mode == 2 { expected = gray.map { $0 >= 128 ? 255 : 0 } }
             if mode == 3 { expected[4] = 80 }
@@ -47,7 +47,7 @@ struct AppFlow {
         page[12] = 255
         func analyze(_ pixels: Data, _ mode: ScanRequest.Analysis) throws -> [Int32] {
             let bytes = try job.process(pixels, width: 240, height: 180, jobs: 4,
-                                        threshold: nil, median: false, port: port, analysis: mode)
+                                        threshold: nil, median: false, session: session, analysis: mode)
             return bytes.withUnsafeBytes { Array($0.bindMemory(to: Int32.self)) }
         }
         let bounds = try analyze(page, .bounds)
@@ -80,7 +80,7 @@ struct AppFlow {
         var previous: Data?
         for jobs: UInt8 in [1, 4, 8] {
             let clean = try job.process(shadow, width: 240, height: 180, jobs: jobs,
-                                        threshold: nil, median: false, port: port, paper: true)
+                                        threshold: nil, median: false, session: session, paper: true)
             if let previous { precondition(previous == clean) }
             previous = clean
             for i in clean.indices {
@@ -88,11 +88,22 @@ struct AppFlow {
             }
         }
         let tiny = try job.process(Data([0,0,0]), width: 1, height: 1, jobs: 8,
-                                   threshold: nil, median: false, port: port, paper: true)
+                                   threshold: nil, median: false, session: session, paper: true)
         precondition(tiny == Data([0]))
         print("Paper cleanup OK")
         do { try source.save(file); fatalError("Overwrite") } catch { print("Overwrite blocked") }
         do { try Frame.validate(10000, 10000); fatalError("Limit") } catch { print("Size limit OK") }
+        let a4 = Data(repeating: 175, count: 2480 * 3508 * 3)
+        let processed = try job.process(a4, width: 2480, height: 3508, jobs: 8,
+                                        threshold: nil, median: false, session: session, paper: true)
+        precondition(processed.count == 2480 * 3508 && processed.allSatisfy { $0 == 255 })
+        print("A4 over isolated channel OK")
+        engine.stop()
+        let next = try engine.start(job)
+        precondition(next.token.count == 32 && session.token != next.token && session.name != next.name)
+        let again = try job.process(rgb, width: 3, height: 3, jobs: 1, threshold: nil, median: false, session: next)
+        precondition(again == Data(gray))
+        print("Restart and key rotation OK")
         job.cancel()
         do { try job.check(); fatalError("Cancel") } catch is CancellationError { print("Cancellation OK") }
     }

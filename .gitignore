@@ -11,6 +11,7 @@ xcuserdata/
 # Локальные настройки и ключи
 .env*
 *.local
+*.session
 *.pem
 *.key
 *.p12

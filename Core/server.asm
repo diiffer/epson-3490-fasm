@@ -7,13 +7,16 @@ extrn grayscale
 extrn threshold
 SERVER = 1
 include 'workers.asm'
+include 'session.asm'
 include 'protocol.asm'
+include 'relay.asm'
 
 section '.data' writable
     address dw 2, 0A20Dh    ; AF_INET, порт 3490 в сетевом порядке
     host db 127, 0, 0, 1
     dq 0
     reuse dd 1
+    auth_ok db 2
     ready db 'Listening on port 3490', 10
     ready_len = $ - ready
     error_msg db 'Cannot start or run scan server', 10
@@ -21,6 +24,8 @@ section '.data' writable
 
 section '.bss' writable
     listener rd 1
+    listen_events rw 1
+    listen_ready rw 1
     client rd 1             ; struct pollfd
     events rw 1
     returned rw 1
@@ -33,14 +38,20 @@ _start:
     cmp qword [rsp], 2
     jne .error
     mov rsi, [rsp + 16]
-    cmp dword [rsi], '--do'
+    cmp dword [rsi], '--re'
     jne .error
-    cmp dword [rsi + 4], 'cker'
+    cmp dword [rsi + 4], 'lay'
     jne .error
-    cmp byte [rsi + 8], 0
-    jne .error
-    mov dword [host], 0
+    jmp relay
 .start:
+    mov eax, 37             ; alarm на случай неполного ключа в stdin
+    mov edi, 5
+    syscall
+    call read_token
+    jc .error
+    mov eax, 37
+    xor edi, edi
+    syscall
     call setup_signals
     jc .error
     mov eax, 41             ; socket
@@ -51,6 +62,7 @@ _start:
     test eax, eax
     js .error
     mov [listener], eax
+    mov word [listen_events], 1
 
     mov edi, eax
     mov eax, 54             ; SO_REUSEADDR
@@ -78,9 +90,26 @@ _start:
     mov edx, ready_len
     syscall
 
+.idle:
+    call now_ms
+    add rax, IDLE_MS
+    mov [idle_end], rax
 .accept:
     cmp byte [shutdown_flag], 0
     jne .exit
+    call now_ms
+    mov rdx, [idle_end]
+    sub rdx, rax
+    jle .exit
+    mov eax, 7
+    mov edi, listener
+    mov esi, 1
+    syscall
+    cmp eax, -4
+    je .accept
+    test eax, eax
+    js .error
+    jz .exit
     mov eax, 43
     mov edi, [listener]
     xor esi, esi
@@ -94,11 +123,21 @@ _start:
     js .error
     mov [client], eax
     mov byte [cancelled], 0
+    mov eax, TIMEOUT_MS
+    call set_timeout
+    call authorize
+    jc .reject
     call handle_request
+    call .close
+    jmp .idle
+.reject:
+    call .close
+    jmp .accept
+.close:
     mov eax, 3
     mov edi, [client]
     syscall
-    jmp .accept
+    ret
 
 .error:
     mov eax, 1

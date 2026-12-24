@@ -1,7 +1,58 @@
 import Foundation
+import Darwin
+
+// Только для двух терминалов. Приложение хранит ключ исключительно в памяти.
+private let sessionFile = FileManager.default.temporaryDirectory
+    .appendingPathComponent("scanline-cli-\(getuid()).session")
+
+private func serve() throws {
+    let binary = URL(fileURLWithPath: "build/server")
+    let backend = Backend(binary: binary)
+    defer { backend.stop() }
+    let session = try backend.start(ScanRequest())
+    let fd = open(sessionFile.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+    guard fd >= 0 else {
+        throw Failure("Уже есть сеанс CLI. Если процесс аварийно завершился, проверь " + sessionFile.path)
+    }
+    defer { unlink(sessionFile.path) }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    try file.write(contentsOf: Data(session.name.utf8) + session.token)
+    try file.close()
+    var stopped = false
+    let signals = [SIGINT, SIGTERM, SIGHUP].map { number in
+        signal(number, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+        source.setEventHandler { stopped = true }
+        source.resume()
+        return source
+    }
+    defer { signals.forEach { $0.cancel() } }
+    print("Scanline готов. TCP 3490 доступен только внутри контейнера.")
+    fflush(stdout)
+    while backend.running && !stopped {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    }
+}
+
+private func clientSession() throws -> ScanSession {
+    let fd = open(sessionFile.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    guard fd >= 0 else { throw Failure("Запусти ./run_fasm.sh --server") }
+    defer { close(fd) }
+    var info = stat()
+    guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o177777 == 0o100600,
+          info.st_size == 73,
+          let data = try FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: 73),
+          data.count == 73, let name = String(data: data.prefix(41), encoding: .ascii),
+          name.hasPrefix("scan-"), UUID(uuidString: String(name.dropFirst(5))) != nil else {
+        throw Failure("Некорректный файл сеанса CLI")
+    }
+    return Backend.endpoint(name: name, token: Data(data.suffix(32)))
+}
+
 
 func run() throws {
     let args = CommandLine.arguments
+    if args.count == 2 && args[1] == "--server" { return try serve() }
     guard (4...5).contains(args.count), let jobs = UInt8(args[3]), (1...8).contains(jobs) else {
         throw Failure("Usage: scan-client input.ppm output.pgm workers [threshold|median]")
     }
@@ -23,7 +74,7 @@ func run() throws {
     }
 
     let pixels = try ScanRequest().process(input.dropFirst(end), width: w, height: h,
-                                           jobs: jobs, threshold: threshold, median: median)
+                                           jobs: jobs, threshold: threshold, median: median, session: try clientSession())
     var pgm = Data("P5\n\(w) \(h)\n255\n".utf8)
     pgm.append(pixels)
     try pgm.write(to: URL(fileURLWithPath: args[2]), options: .withoutOverwriting)

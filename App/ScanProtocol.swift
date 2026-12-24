@@ -9,30 +9,22 @@ struct Failure: LocalizedError {
 
 let limit = 128 * 1024 * 1024
 
-func connectLocal(port: UInt16) throws -> Int32 {
-    let fd = socket(AF_INET, SOCK_STREAM, 0)
-    guard fd >= 0 else { throw Failure("Не удалось создать сокет") }
+struct ScanSession {
+    let name: String
+    let token: Data
+    let connect: () throws -> (Int32, Process)
+}
+
+func configureChannel(_ fd: Int32) throws {
     var timeout = timeval(tv_sec: 15, tv_usec: 0)
     var one: Int32 = 1
     let size = socklen_t(MemoryLayout<timeval>.size)
-    var address = sockaddr_in()
-    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    address.sin_family = sa_family_t(AF_INET)
-    address.sin_port = port.bigEndian
-    address.sin_addr.s_addr = inet_addr("127.0.0.1")
-    let result = withUnsafePointer(to: &address) { ptr in
-        ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-            connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-        }
-    }
-    guard result == 0,
+    guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0,
           setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, 4) == 0,
           setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, size) == 0,
           setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, size) == 0 else {
-        close(fd)
-        throw Failure("Проверь запуск ./run_fasm.sh --server")
+        throw Failure("Не удалось настроить канал Docker")
     }
-    return fd
 }
 
 func sendAll(_ fd: Int32, _ data: Data) throws {
@@ -87,18 +79,23 @@ final class ScanRequest {
     }
 
     func process(_ rgb: Data, width w: Int, height h: Int, jobs: UInt8,
-                 threshold: UInt8?, median: Bool, port: UInt16 = 3490, analysis: Analysis? = nil, paper: Bool = false) throws -> Data {
+                 threshold: UInt8?, median: Bool, session: ScanSession,
+                 analysis: Analysis? = nil, paper: Bool = false) throws -> Data {
         guard w > 0, h > 0, w <= limit / 3 / h, rgb.count == w*h*3,
               (1...8).contains(jobs) else { throw Failure("Недопустимый размер кадра или число процессов") }
+        guard session.token.count == 32, analysis == nil || max(w, h) <= 1600,
+              [threshold != nil, median, analysis != nil, paper].filter({ $0 }).count <= 1 else {
+            throw Failure("Некорректные параметры обработки или ключ сеанса")
+        }
         try check()
         var request = Data("SCAN".utf8)
         let filter: UInt8 = paper ? 5 : median ? 3 : threshold == nil ? 1 : 2
-        request.append(contentsOf: [1, analysis?.rawValue ?? filter, jobs, threshold ?? 0])
+        request.append(contentsOf: [2, analysis?.rawValue ?? filter, jobs, threshold ?? 0])
         let id = UInt32.random(in: 0...UInt32.max)
         for value in [id, UInt32(w), UInt32(h), UInt32(w*h*3)] {
             withUnsafeBytes(of: value.littleEndian) { request.append(contentsOf: $0) }
         }
-        let fd = try connectLocal(port: port)
+        let (fd, relay) = try session.connect()
         lock.lock()
         socketFD = fd
         lock.unlock()
@@ -107,8 +104,11 @@ final class ScanRequest {
             socketFD = -1
             close(fd)
             lock.unlock()
+            if relay.isRunning { relay.terminate() }
         }
         try check()
+        try sendAll(fd, session.token)
+        guard try receive(fd, 1) == Data([2]) else { throw Failure("Сервер отклонил ключ сеанса") }
         try sendAll(fd, request)
         try sendAll(fd, rgb)
         let response = try receive(fd, 24)

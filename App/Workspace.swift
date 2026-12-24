@@ -243,9 +243,9 @@ final class Workspace: ObservableObject {
             let result = Result { () throws -> ([Int], Int, Int) in
                 let frame = try Edits().apply(to: source, maxSide: 1600)
                 let rgb = try frame.rgb(job)
-                let port = try self.backend.start(job)
+                let session = try self.backend.start(job)
                 let bytes = try job.process(rgb, width: frame.w, height: frame.h, jobs: n,
-                                            threshold: nil, median: false, port: port, analysis: mode)
+                                            threshold: nil, median: false, session: session, analysis: mode)
                 let values = bytes.withUnsafeBytes { raw in
                     (0..<4).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: Int32.self)) }
                 }
@@ -293,10 +293,10 @@ final class Workspace: ObservableObject {
             let result = Result { () throws -> Frame in
                 let rgb = try source.rgb(job)
                 DispatchQueue.main.async { self.task = "Подключение к FASM…" }
-                let port = try self.backend.start(job)
+                let session = try self.backend.start(job)
                 DispatchQueue.main.async { self.task = "Обработка · \(mode.rawValue)…" }
                 let bytes = try job.process(rgb, width: source.w, height: source.h, jobs: n,
-                                            threshold: mode == .binary ? t : nil, median: mode == .median, port: port, paper: mode == .clean)
+                                            threshold: mode == .binary ? t : nil, median: mode == .median, session: session, paper: mode == .clean)
                 return try source.grayscale(bytes)
             }
             DispatchQueue.main.async {

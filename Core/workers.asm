@@ -83,6 +83,9 @@ end if
 
 if defined SERVER
     jnz .reaped
+    call now_ms
+    cmp rax, [deadline]
+    jae .error
     ; FIN, ошибка или лишние данные отменяют задание
     mov word [events], 2001h
     mov eax, 7

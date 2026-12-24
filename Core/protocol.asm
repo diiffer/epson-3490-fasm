@@ -24,8 +24,13 @@ handle_request:
     jc .done
     cmp dword [header], 'SCAN'
     jne .invalid
-    cmp byte [version], 1
+    cmp byte [version], 2
     jne .invalid
+    cmp byte [operation], 2
+    je .mode
+    cmp byte [param], 0
+    jne .invalid
+.mode:
     mov dword [level], -1
     cmp byte [operation], 11
     je .size
@@ -88,10 +93,14 @@ handle_request:
     mov [pixels], rax
     lea rsi, [rax + r14]
     mov [gray], rsi
-    mov rsi, rax
+    mov eax, 30000
+    call set_timeout
+    mov rsi, [pixels]
     mov rdx, r14
     call receive_all
     jc .free
+    mov eax, 45000
+    call set_timeout
     call run_workers
     cmp byte [cancelled], 0
     jne .failed
@@ -123,6 +132,8 @@ handle_request:
     mov qword [reply_ptr], result
     mov r13d, 16
 .reply:
+    mov eax, 30000
+    call set_timeout
     mov byte [param], 0
     mov rax, [workers]
     mov [jobs], al
@@ -155,7 +166,7 @@ handle_request:
     mov al, 3
 send_error:
     mov dword [header], 'SCAN'
-    mov byte [version], 1
+    mov byte [version], 2
     mov [param], al
     mov dword [length_bytes], 0
     mov esi, header
@@ -174,10 +185,16 @@ transfer:
 .loop:
     cmp byte [shutdown_flag], 0
     jne .error
+    call now_ms
+    mov rdx, [deadline]
+    sub rdx, rax
+    jle .error
+    mov eax, TIMEOUT_MS
+    cmp rdx, rax
+    cmova rdx, rax
     mov eax, 7              ; poll
     mov edi, client
     mov esi, 1
-    mov edx, TIMEOUT_MS
     syscall
     cmp eax, -4
     je .loop

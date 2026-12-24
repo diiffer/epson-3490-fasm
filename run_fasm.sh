@@ -3,6 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 image=epson-fasm
+export DOCKER_CONTEXT=desktop-linux
 if ! docker info >/dev/null 2>&1; then
     open -a Docker
     for ((i=0; i<60; i++)); do
@@ -22,12 +23,11 @@ fi
 
 if [[ ${1:-} == --server ]]; then
     ./run_fasm.sh make build/server
-    exec docker run --rm --platform linux/amd64 --init \
-        -p 127.0.0.1:3490:3490 -v "$PWD/build/server:/server:ro" \
-        "$image" /server --docker
+    swiftc -O -module-cache-path build/cache App/Backend.swift App/ScanProtocol.swift Tools/ScanClient.swift -o build/scan-client
+    exec ./build/scan-client --server
 fi
 
 flags=(-i)
 if [[ -t 0 && -t 1 ]]; then flags+=(-t); fi
-exec docker run --rm "${flags[@]}" --platform linux/amd64 \
+exec docker run --rm "${flags[@]}" --network none --platform linux/amd64 \
     -v "$PWD:/scanner" -w /scanner "$image" "$@"
