@@ -1,0 +1,203 @@
+import SwiftUI
+
+final class Lifecycle: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+@main
+struct Scanline: App {
+    @NSApplicationDelegateAdaptor(Lifecycle.self) var lifecycle
+    @StateObject private var model = Workspace()
+    @StateObject private var scanner = Scanner()
+
+    var body: some Scene {
+        Window("Scanline", id: "main") {
+            Studio(model: model, scanner: scanner)
+                .frame(minWidth: 945, minHeight: 680)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    model.shutdown()
+                    scanner.shutdown()
+                }
+        }.defaultSize(width: 1130, height: 765)
+        .windowResizability(.contentMinSize)
+    }
+}
+
+struct Studio: View {
+    @ObservedObject var model: Workspace
+    @ObservedObject var scanner: Scanner
+    var busy: Bool { scanner.active || model.task != nil }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                sidebar.frame(width: 298).background(Color(nsColor: .windowBackgroundColor))
+                Divider()
+                VStack(spacing: 0) {
+                    toolbar
+                    PreviewCanvas(model: model, scanner: scanner)
+                        .disabled(busy)
+                    footer
+                }
+            }
+        }
+        .tint(accent)
+        .alert("Scanline", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button("Закрыть") { model.error = nil }
+        } message: { Text(model.error ?? "") }
+        .onChange(of: scanner.dpi) { _, list in
+            if !list.contains(model.dpi), let first = list.first { model.dpi = first }
+        }
+    }
+
+    private func section(_ text: String) -> some View {
+        Text(text).font(.system(size: 11, weight: .semibold)).tracking(1.2).foregroundStyle(.secondary)
+    }
+
+    var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 11) {
+                Image(systemName: "viewfinder").font(.system(size: 22, weight: .semibold))
+                    .overlay(Rectangle().frame(width: 18, height: 2))
+                    .foregroundStyle(.white).frame(width: 40, height: 40)
+                    .background(accent, in: RoundedRectangle(cornerRadius: 11))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Scanline").font(.system(size: 20, weight: .bold, design: .rounded))
+                    Text("Epson Perfection 3490 Photo").font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+            }.padding(.bottom, 22)
+            Divider()
+            HStack {
+                section("СКАНЕР")
+                Spacer()
+                Circle().fill(scanner.connected ? Color.green : Color.secondary).frame(width: 7, height: 7)
+                Text(scanner.connected ? "Подключён" : "Нет связи").font(.caption).foregroundStyle(.secondary)
+            }.padding(.vertical, 16)
+            VStack(spacing: 12) {
+                HStack {
+                    Text("Область")
+                    Spacer()
+                    Picker("Область", selection: $model.paper) {
+                        ForEach(Paper.allCases, id: \.self) { paper in
+                            Text(paper.rawValue).tag(paper).disabled(paper == .custom && model.overview == nil)
+                        }
+                    }.labelsHidden().frame(width: 142)
+                }
+                HStack {
+                    Text("Разрешение")
+                    Spacer()
+                    Picker("Разрешение", selection: $model.dpi) {
+                        ForEach(scanner.dpi, id: \.self) { Text("\($0) dpi").tag($0) }
+                    }.labelsHidden().frame(width: 142)
+                }
+                Button { model.capture(scanner, overviewOnly: true) } label: {
+                    Label("Обзор планшета", systemImage: "viewfinder").frame(maxWidth: .infinity)
+                }.controlSize(.large)
+                Button { model.capture(scanner, overviewOnly: false) } label: {
+                    Label("Сканировать", systemImage: "scanner").frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut("r")
+            }.disabled(!scanner.connected || busy)
+            Divider().padding(.vertical, 20)
+            HStack {
+                section("ОБРАБОТКА")
+                Spacer()
+                Text("FASM").font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 7).padding(.vertical, 3).background(.secondary.opacity(0.1), in: Capsule())
+            }.padding(.bottom, 10)
+            ForEach(Filter.allCases, id: \.self) { mode in
+                Button { model.filter = mode } label: {
+                    HStack {
+                        Image(systemName: mode.icon).frame(width: 21)
+                        Text(mode.rawValue)
+                        Spacer()
+                        if model.filter == mode { Image(systemName: "checkmark").fontWeight(.semibold) }
+                    }.padding(.horizontal, 10).frame(height: 34)
+                    .background(model.filter == mode ? accent.opacity(0.15) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(busy)
+            }
+            if model.filter == .binary {
+                HStack {
+                    Text("Порог")
+                    Slider(value: $model.threshold, in: 0...255, step: 1)
+                    Text("\(Int(model.threshold))").monospacedDigit().frame(width: 30)
+                }.padding(.top, 12).disabled(busy)
+            }
+            HStack {
+                Text("Процессы")
+                Spacer()
+                Stepper("\(model.jobs)", value: $model.jobs, in: 1...8)
+                    .monospacedDigit().fixedSize()
+            }.padding(.top, 15).disabled(busy)
+            Spacer(minLength: 14)
+            if busy {
+                Button(role: .cancel) {
+                    if scanner.active { scanner.cancel() } else { model.request?.cancel() }
+                } label: {
+                    Label("Отменить", systemImage: "xmark.circle").frame(maxWidth: .infinity)
+                }.disabled(!scanner.active && model.request == nil).keyboardShortcut(.cancelAction).controlSize(.large)
+            } else {
+                Button(action: model.process) {
+                    Label("Обработать", systemImage: "wand.and.stars").frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(model.source == nil || model.showingBed).keyboardShortcut(.return)
+            }
+        }.padding(20)
+    }
+
+    var toolbar: some View {
+        HStack(spacing: 12) {
+            Button(action: model.open) { Label("Открыть", systemImage: "folder") }
+                .keyboardShortcut("o")
+            if model.overview != nil && model.source != nil {
+                Button(model.showingBed ? "К снимку" : "К обзору") {
+                    model.showingBed.toggle()
+                    model.zoom = 1
+                }
+            }
+            Spacer()
+            if !model.showingBed && model.output != nil {
+                Picker("Просмотр", selection: $model.display) {
+                    ForEach(Display.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 265)
+            }
+            Spacer()
+            Button(action: model.save) { Label("Сохранить PNG", systemImage: "square.and.arrow.down") }
+                .keyboardShortcut("s").disabled(model.source == nil || model.showingBed)
+                .help(model.display == .original ? "Сохранить оригинал" : "Сохранить результат обработки")
+        }.controlSize(.regular).disabled(busy).padding(.horizontal, 18).frame(height: 58)
+    }
+
+    var footer: some View {
+        HStack(spacing: 10) {
+            if busy {
+                if scanner.active && scanner.progress > 0 {
+                    ProgressView(value: scanner.progress).frame(width: 95)
+                    Text("\(Int(scanner.progress*100))%").monospacedDigit()
+                } else { ProgressView().controlSize(.small) }
+                Text(scanner.active ? scanner.message : (model.task ?? ""))
+            } else {
+                if let url = model.lastFile {
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
+                        Image(systemName: "folder")
+                    }.buttonStyle(.plain).help("Показать в Finder")
+                }
+                Text(model.note).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer()
+            if let frame = model.visible {
+                Text("\(frame.w) × \(frame.h) px  ·  \(Int(frame.dpi)) dpi").monospacedDigit()
+                Divider().frame(height: 15)
+                Button { model.zoom = max(1, model.zoom - 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
+                    .disabled(model.zoom == 1)
+                Button(model.zoom == 1 ? "Вписать" : "×\(model.zoom.formatted())") { model.zoom = 1 }
+                    .frame(width: 54)
+                Button { model.zoom = min(6, model.zoom + 0.5) } label: { Image(systemName: "plus.magnifyingglass") }
+                    .disabled(model.zoom == 6)
+            }
+        }.buttonStyle(.plain).foregroundStyle(.secondary).font(.system(size: 12))
+        .padding(.horizontal, 18).frame(height: 42)
+    }
+}

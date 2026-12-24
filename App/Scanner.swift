@@ -1,0 +1,217 @@
+import Foundation
+import Combine
+import ImageCaptureCore
+
+enum Capture {
+    case overview(Frame)
+    case file(URL)
+}
+
+final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScannerDeviceDelegate {
+    private let browser = ICDeviceBrowser()
+    private var device: ICScannerDevice?
+    private var timer: Timer?
+    private var deadline = Date()
+    private var began = false
+    private var closing = false
+    private var cancelled = false
+    private var target: URL?
+    private var file: URL?
+    private var region: CGRect?
+    private var resolution = 300
+    private var result: Result<Capture, Error>?
+    private var completion: ((Result<Capture, Error>) -> Void)?
+    @Published var connected = false
+    @Published var active = false
+    @Published var message = ""
+    @Published var progress: Double = 0
+    @Published var dpi = [72, 150, 300, 600]
+    @Published var bed = CGSize(width: 8.5, height: 11.7)
+
+    override init() {
+        super.init()
+        browser.delegate = self
+        browser.browsedDeviceTypeMask = ICDeviceTypeMask(rawValue:
+            ICDeviceTypeMask.scanner.rawValue | ICDeviceLocationTypeMask.local.rawValue)!
+        browser.start()
+    }
+
+    func deviceBrowser(_ browser: ICDeviceBrowser, didAdd d: ICDevice, moreComing: Bool) {
+        guard device == nil, let s = d as? ICScannerDevice,
+              d.usbVendorID == 0x04b8, d.usbProductID == 0x0122 else { return }
+        device = s
+        s.delegate = self
+        connected = true
+    }
+
+    func deviceBrowser(_ browser: ICDeviceBrowser, didRemove d: ICDevice, moreGoing: Bool) {
+        didRemove(d)
+    }
+
+    func didRemove(_ d: ICDevice) {
+        guard d === device else { return }
+        connected = false
+        device = nil
+        if active { complete(.failure(Failure("Сканер отключён"))) }
+    }
+
+    // nil означает обзор. Остальные координаты заданы в дюймах.
+    func capture(area: CGRect?, dpi: Int, folder: URL,
+                 completion: @escaping (Result<Capture, Error>) -> Void) {
+        guard let s = device, !active else {
+            completion(.failure(Failure("Сканер отключён или занят")))
+            return
+        }
+        region = area
+        resolution = dpi
+        target = folder
+        self.completion = completion
+        began = false
+        closing = false
+        cancelled = false
+        result = nil
+        file = nil
+        progress = 0
+        message = "Подключение к Epson…"
+        active = true
+        deadline = Date().addingTimeInterval(30)
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
+        s.requestOpenSession()
+    }
+
+    private func tick() {
+        guard let s = device, active else { return }
+        if Date() > deadline {
+            if closing { complete(.failure(Failure("Epson не подтвердил закрытие сеанса"))) }
+            else {
+                if began { s.cancelScan() }
+                finish(.failure(Failure("Epson не отвечает. Проверь питание и подключение.")))
+            }
+            return
+        }
+        if began && !closing {
+            progress = min(1, max(0, Double(s.selectedFunctionalUnit.scanProgressPercentDone) / 100))
+        }
+    }
+
+    func device(_ d: ICDevice, didOpenSessionWithError error: Error?) {
+        guard d === device, active else { return }
+        if let error {
+            complete(.failure(Failure("Не удалось открыть Epson. Закрой другие программы сканирования. " + error.localizedDescription)))
+        } else if cancelled { finish(.failure(CancellationError())) }
+    }
+
+    func deviceDidBecomeReady(_ d: ICDevice) {
+        guard d === device, !began, active, !closing else { return }
+        let current = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.timer === current, self.active, !self.closing, !self.began,
+                  let s = self.device else { return }
+            do { try self.begin(s) } catch { self.finish(.failure(error)) }
+        }
+    }
+
+    private func begin(_ s: ICScannerDevice) throws {
+        if cancelled { throw CancellationError() }
+        let u = s.selectedFunctionalUnit
+        guard u.type == .flatbed else { throw Failure("Выбери планшетный режим Epson") }
+        u.measurementUnit = .inches
+        if u.physicalSize.width > 0 && u.physicalSize.height > 0 { bed = u.physicalSize }
+        let supported = [72, 150, 200, 300, 400, 600, 1200, 1600, 2400, 3200].filter {
+            u.supportedResolutions.contains($0)
+        }
+        if !supported.isEmpty { dpi = supported }
+        deadline = Date().addingTimeInterval(240)
+        guard let area = region, let folder = target else {
+            guard u.canPerformOverviewScan else { throw Failure("Обзор недоступен") }
+            u.overviewResolution = 72
+            message = "Обзор планшета…"
+            began = true
+            s.requestOverviewScan()
+            return
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        u.pixelDataType = .RGB
+        guard u.supportedResolutions.contains(resolution), u.supportedBitDepths.contains(8) else {
+            throw Failure("Выбери доступное разрешение RGB8")
+        }
+        let clipped = area.intersection(CGRect(origin: .zero, size: bed))
+        guard !clipped.isEmpty else { throw Failure("Выдели область на обзоре") }
+        u.bitDepth = .depth8Bits
+        u.resolution = resolution
+        u.scanArea = clipped
+        let w = Int(ceil(u.scanArea.width * CGFloat(u.resolution)))
+        let h = Int(ceil(u.scanArea.height * CGFloat(u.resolution)))
+        try Frame.validate(w, h)
+        if let free = try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
+           free < w*h*3 + 1024*1024 { throw Failure("Недостаточно места для TIFF") }
+        s.transferMode = .fileBased
+        s.downloadsDirectory = folder
+        s.documentName = "Scan-" + UUID().uuidString
+        s.documentUTI = "public.tiff"
+        message = "Сканирование · \(u.resolution) dpi"
+        began = true
+        s.requestScan()
+    }
+
+    func cancel() {
+        guard active, !closing, !cancelled else { return }
+        cancelled = true
+        message = "Остановка сканера…"
+        deadline = Date().addingTimeInterval(20)
+        if began { device?.cancelScan() }
+        else if device?.hasOpenSession == true { finish(.failure(CancellationError())) }
+    }
+
+    func shutdown() {
+        cancel()
+        if device?.hasOpenSession == true { device?.requestCloseSession() }
+        browser.stop()
+    }
+
+    func scannerDevice(_ scanner: ICScannerDevice, didCompleteOverviewScanWithError error: Error?) {
+        if let error { finish(.failure(error)); return }
+        guard let cg = scanner.selectedFunctionalUnit.overviewImage else {
+            finish(.failure(Failure("Epson не вернул обзор")))
+            return
+        }
+        finish(.success(.overview(Frame(image: cg, dpi: 72))))
+    }
+
+    func scannerDevice(_ scanner: ICScannerDevice, didScanTo url: URL) { file = url }
+
+    func scannerDevice(_ scanner: ICScannerDevice, didCompleteScanWithError error: Error?) {
+        if let error { finish(.failure(error)) }
+        else if let file { finish(.success(.file(file))) }
+        else { finish(.failure(Failure("TIFF не получен"))) }
+    }
+
+    func device(_ d: ICDevice, didEncounterError error: Error?) {
+        if let error { finish(.failure(error)) }
+    }
+
+    private func finish(_ value: Result<Capture, Error>) {
+        guard active, !closing else { return }
+        closing = true
+        result = cancelled ? .failure(CancellationError()) : value
+        deadline = Date().addingTimeInterval(10)
+        if device?.hasOpenSession == true { device?.requestCloseSession() }
+        else { complete(result!) }
+    }
+
+    func device(_ d: ICDevice, didCloseSessionWithError error: Error?) {
+        guard active else { return }
+        if let error { complete(.failure(error)) }
+        else { complete(result ?? .failure(Failure("Сеанс прерван"))) }
+    }
+
+    private func complete(_ value: Result<Capture, Error>) {
+        timer?.invalidate()
+        timer = nil
+        active = false
+        result = nil
+        let callback = completion
+        completion = nil
+        callback?(value)
+    }
+}

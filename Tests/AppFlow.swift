@@ -1,0 +1,45 @@
+import Foundation
+import ImageIO
+
+@main
+struct AppFlow {
+    static func main() throws {
+        let root = URL(fileURLWithPath: "build", isDirectory: true)
+        let dir = root.appendingPathComponent("flow-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = Backend(binary: root.appendingPathComponent("Scanline.app/Contents/Resources/server"))
+        defer { engine.stop() }
+        let job = ScanRequest()
+        let port = try engine.start(job)
+        let file = dir.appendingPathComponent("colors.png")
+        let bytes: [UInt8] = [255,0,0,255, 0,255,0,255, 0,0,255,255, 0,0,0,255,
+                              255,255,255,255, 128,128,128,255, 80,80,80,255, 10,10,10,255, 85,85,85,255]
+        let image = CGImage(width: 3, height: 3, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 12,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                            provider: CGDataProvider(data: Data(bytes) as CFData)!, decode: nil,
+                            shouldInterpolate: false, intent: .defaultIntent)!
+        try Frame(image: image, dpi: 300).save(file)
+        let source = try Frame.load(file)
+        let rgb = try source.rgb(job)
+        let gray: [UInt8] = [76,149,28,0,255,128,80,10,85]
+        for mode in 1...3 {
+            let out = try job.process(rgb, width: 3, height: 3, jobs: 4, threshold: mode == 2 ? 128 : nil,
+                                      median: mode == 3, port: port)
+            var expected = gray
+            if mode == 2 { expected = gray.map { $0 >= 128 ? 255 : 0 } }
+            if mode == 3 { expected[4] = 80 }
+            precondition(out == Data(expected))
+            let url = dir.appendingPathComponent("filtered-\(mode).png")
+            try source.grayscale(out).save(url)
+            let saved = try Frame.load(url)
+            precondition(saved.w == 3 && saved.h == 3 && abs(saved.dpi-300) < 1)
+            print("Mode", mode, "OK")
+        }
+        do { try source.save(file); fatalError("Overwrite") } catch { print("Overwrite blocked") }
+        do { try Frame.validate(10000, 10000); fatalError("Limit") } catch { print("Size limit OK") }
+        job.cancel()
+        do { try job.check(); fatalError("Cancel") } catch is CancellationError { print("Cancellation OK") }
+    }
+}
