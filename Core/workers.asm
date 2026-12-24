@@ -88,11 +88,9 @@ if defined SERVER
     jae .error
     ; FIN, ошибка или лишние данные отменяют задание
     mov word [events], 2001h
-    mov eax, 7
     mov edi, client
-    mov esi, 1
     mov edx, 2
-    syscall
+    call poll_session
     cmp rax, -4
     je .wait
     test rax, rax
@@ -138,6 +136,9 @@ end if
     ret
 
 .child:
+if defined SERVER
+    call clear_token
+end if
     mov rax, r12
     call .boundary
     mov rdi, rax

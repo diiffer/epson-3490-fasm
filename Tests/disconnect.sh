@@ -3,8 +3,14 @@ set -euo pipefail
 
 # Сборка с pause вместо grayscale гарантирует, что оба процесса ещё работают.
 key=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
-./build/server-pause <<< "$key" &
+pipe_dir=$(mktemp -d)
+mkfifo "$pipe_dir/owner"
+./build/server-pause < "$pipe_dir/owner" &
 parent=$!
+exec 4>"$pipe_dir/owner"
+unlink "$pipe_dir/owner"
+rmdir "$pipe_dir"
+printf '%s' "$key" >&4
 trap 'kill -TERM "$parent" 2>/dev/null || true; wait "$parent" || true' EXIT
 
 for ((i=0; i<100; i++)); do
@@ -30,6 +36,13 @@ wait_count() {
 }
 
 wait_count 2
+if [[ ${1:-} == owner ]]; then
+    exec 4>&-
+    wait "$parent"
+    trap - EXIT
+    echo 'Owner disconnected: server exited during processing'
+    exit 0
+fi
 exec 3>&-
 wait_count 0
 echo 'Disconnected client: both workers reaped'

@@ -49,9 +49,14 @@ enum Display: String, CaseIterable {
 }
 
 final class Workspace: ObservableObject {
-    let draft = PDFDraft()
+    private(set) var draft = PDFDraft()
     @Published var pages = [SheetPage]()
-    @Published var pdfChanged = false
+    @Published var pdfChanged = false {
+        didSet {
+            do { try draft.checkpoint(pages, changed: pdfChanged) }
+            catch { self.error = "Не удалось обновить черновик. Сохрани PDF вручную." }
+        }
+    }
     @Published var showPages = false
     private(set) var original: Frame?
     @Published var edits = Edits()
@@ -376,7 +381,43 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func offerRecovery() {
+        guard pages.isEmpty, task == nil else { return }
+        for saved in PDFDraft.recoverable() {
+            let alert = NSAlert()
+            alert.messageText = "Восстановить черновик PDF?"
+            alert.informativeText = "После прерванного сеанса осталось страниц: \(saved.order.count)."
+            alert.addButton(withTitle: "Восстановить")
+            alert.addButton(withTitle: "Позже")
+            alert.addButton(withTitle: "Удалить черновик").hasDestructiveAction = true
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                let expected = saved.order.count
+                let restored = saved.restore()
+                guard !restored.isEmpty else {
+                    error = "Не удалось прочитать страницы. Черновик оставлен на диске."
+                    return
+                }
+                draft = saved
+                pages = restored
+                pdfChanged = true
+                note = "Восстановлено страниц: \(pages.count) из \(expected)"
+                showPages = true
+                return
+            case .alertThirdButtonReturn: saved.clean()
+            default: return
+            }
+        }
+    }
+
+    func suspend() {
+        request?.cancel()
+        backend.interrupt()
+        queue.async { self.backend.stop() }
+    }
+
     func shutdown() {
+        backend.interrupt()
         request?.cancel()
         queue.sync { self.backend.stop(); self.draft.clean() }
     }

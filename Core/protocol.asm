@@ -192,10 +192,8 @@ transfer:
     mov eax, TIMEOUT_MS
     cmp rdx, rax
     cmova rdx, rax
-    mov eax, 7              ; poll
     mov edi, client
-    mov esi, 1
-    syscall
+    call poll_session
     cmp eax, -4
     je .loop
     test eax, eax

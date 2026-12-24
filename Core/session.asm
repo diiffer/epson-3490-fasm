@@ -94,3 +94,39 @@ authorize:
 .error:
     stc
     ret
+
+section '.bss' writable
+    watched rq 1            ; сокет сервера или клиента
+    owner_fd rd 1           ; stdin, открыт до конца сеанса
+    owner_events rw 1
+    owner_ready rw 1
+
+section '.text' executable
+; rdi — pollfd, edx — таймаут. EOF или команда на stdin завершают сеанс
+poll_session:
+    mov rax, [rdi]
+    mov [watched], rax
+    mov word [owner_events], 1
+    mov eax, 7
+    mov edi, watched
+    mov esi, 2
+    syscall
+    test eax, eax
+    jle .done
+    cmp word [owner_ready], 0
+    je .done
+    mov byte [shutdown_flag], 1
+    mov byte [cancelled], 1
+    mov rax, -1
+.done:
+    ret
+
+clear_token:
+    xor eax, eax
+    mov edi, token
+    mov ecx, TOKEN_SIZE
+    rep stosb
+    mov edi, supplied
+    mov ecx, TOKEN_SIZE
+    rep stosb
+    ret

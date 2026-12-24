@@ -47,6 +47,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
 
     func listen(_ enabled: Bool) {
         guard let s = device, !active, !switching, enabled != (panel == .ready) else { return }
+        resumeButtons = false
         panel = enabled ? .opening : .closing
         panelTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
             guard let self else { return }
@@ -75,6 +76,10 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     }
 
     private let browser = ICDeviceBrowser()
+    private weak var openingAtSleep: ICScannerDevice?
+    private var sleeping = false
+    private var resumeButtons = false
+    private var activity: NSObjectProtocol?
     private var device: ICScannerDevice?
     private var timer: Timer?
     private var deadline = Date()
@@ -103,11 +108,19 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     }
 
     func deviceBrowser(_ browser: ICDeviceBrowser, didAdd d: ICDevice, moreComing: Bool) {
-        guard device == nil, let s = d as? ICScannerDevice,
+        guard !sleeping, browser === self.browser, device == nil, let s = d as? ICScannerDevice,
               d.usbVendorID == 0x04b8, d.usbProductID == 0x0122 else { return }
         device = s
         s.delegate = self
         connected = true
+        if resumeButtons {
+            // Даём драйверу закончить закрытие старого USB-сеанса.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak s] in
+                guard let self, let s, self.device === s, self.resumeButtons else { return }
+                self.resumeButtons = false
+                self.listen(true)
+            }
+        }
     }
 
     func deviceBrowser(_ browser: ICDeviceBrowser, didRemove d: ICDevice, moreGoing: Bool) {
@@ -140,6 +153,8 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
         file = nil
         progress = 0
         message = "Подключение к Epson…"
+        activity = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled,
+                                                          reason: "Сканирование Epson")
         active = true
         deadline = Date().addingTimeInterval(30)
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
@@ -163,6 +178,13 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     }
 
     func device(_ d: ICDevice, didOpenSessionWithError error: Error?) {
+        if d === openingAtSleep {
+            openingAtSleep = nil
+            if !active && panel == .off {
+                if error == nil { d.requestCloseSession() }
+                return
+            }
+        }
         guard d === device else { return }
         if !active {
             if let error { stopListening(error.localizedDescription) }
@@ -243,14 +265,43 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
         else if device?.hasOpenSession == true { finish(.failure(CancellationError())) }
     }
 
-    func shutdown() {
+    func suspend() {
+        guard !sleeping else { return }
+        sleeping = true
+        resumeButtons = resumeButtons || panel == .ready || panel == .opening
+        let current = device
+        if current?.hasOpenSession == false && (panel == .opening || (active && !began)) {
+            openingAtSleep = current
+        }
+        device = nil
+        connected = false
         stopListening()
-        cancel()
-        if device?.hasOpenSession == true { device?.requestCloseSession() }
+        if active {
+            if began && !closing { current?.cancelScan() }
+            complete(.failure(CancellationError()))
+        }
+        if current?.hasOpenSession == true { current?.requestCloseSession() }
+    }
+
+    func wake() {
+        guard sleeping else { return }
+        sleeping = false
+        // Обозреватель остаётся активным. Повторно проверяем список после сна,
+        // в том числе если USB-устройство не было переподключено.
+        for candidate in browser.devices ?? [] {
+            deviceBrowser(browser, didAdd: candidate, moreComing: false)
+        }
+    }
+
+    func shutdown() {
+        suspend()
+        resumeButtons = false
         browser.stop()
+        browser.delegate = nil
     }
 
     func scannerDevice(_ scanner: ICScannerDevice, didCompleteOverviewScanWithError error: Error?) {
+        guard scanner === device, active else { return }
         if let error { finish(.failure(error)); return }
         guard let cg = scanner.selectedFunctionalUnit.overviewImage else {
             finish(.failure(Failure("Epson не вернул обзор")))
@@ -259,9 +310,12 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
         finish(.success(.overview(Frame(image: cg, dpi: 72))))
     }
 
-    func scannerDevice(_ scanner: ICScannerDevice, didScanTo url: URL) { file = url }
+    func scannerDevice(_ scanner: ICScannerDevice, didScanTo url: URL) {
+        if scanner === device && active { file = url }
+    }
 
     func scannerDevice(_ scanner: ICScannerDevice, didCompleteScanWithError error: Error?) {
+        guard scanner === device, active else { return }
         if let error { finish(.failure(error)) }
         else if let file { finish(.success(.file(file))) }
         else { finish(.failure(Failure("TIFF не получен"))) }
@@ -302,6 +356,8 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     private func complete(_ value: Result<Capture, Error>) {
         timer?.invalidate()
         timer = nil
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
         active = false
         result = nil
         let callback = completion

@@ -26,6 +26,7 @@ test: all build/server-idle build/median-ref build/reference build/scan-pause bu
 	bash Tests/test.sh
 	timeout 15 bash Tests/cancel.sh
 	timeout 15 bash Tests/disconnect.sh
+	timeout 10 bash Tests/disconnect.sh owner
 	timeout 3 bash Tests/session.sh
 
 demo: build/gray.pgm build/binary.pgm

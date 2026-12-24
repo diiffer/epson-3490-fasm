@@ -101,12 +101,12 @@ _start:
     mov rdx, [idle_end]
     sub rdx, rax
     jle .exit
-    mov eax, 7
     mov edi, listener
-    mov esi, 1
-    syscall
+    call poll_session
     cmp eax, -4
     je .accept
+    cmp byte [shutdown_flag], 0
+    jne .exit
     test eax, eax
     js .error
     jz .exit
@@ -150,5 +150,8 @@ _start:
 .exit:
     xor edi, edi
 .quit:
+    push rdi
+    call clear_token
+    pop rdi
     mov eax, 60
     syscall

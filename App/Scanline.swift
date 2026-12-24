@@ -5,9 +5,31 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
     weak var scanner: Scanner?
     var reopen: (() -> Void)?
 
+    private var observing = false
+    func start() {
+        guard !observing else { return }
+        observing = true
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(sleepMac), name: NSWorkspace.willSleepNotification, object: nil)
+        center.addObserver(self, selector: #selector(wakeMac), name: NSWorkspace.didWakeNotification, object: nil)
+        DispatchQueue.global(qos: .utility).async { Backend.recover() }
+        DispatchQueue.main.async { [weak self] in self?.workspace?.offerRecovery() }
+    }
+
+    @objc func sleepMac(_ notification: Notification) {
+        workspace?.suspend()
+        scanner?.suspend()
+    }
+
+    @objc func wakeMac(_ notification: Notification) {
+        scanner?.wake()
+        DispatchQueue.global(qos: .utility).async { Backend.recover() }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
-        workspace?.shutdown()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         scanner?.shutdown()
+        workspace?.shutdown()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -41,6 +63,7 @@ struct Scanline: App {
                 .onAppear {
                     lifecycle.workspace = model
                     lifecycle.scanner = scanner
+                    lifecycle.start()
                     lifecycle.reopen = { [openWindow] in openWindow(id: "main") }
                 }
         }.defaultSize(width: 1190, height: 795)

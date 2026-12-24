@@ -22,6 +22,22 @@ struct ButtonFlow {
             guard condition() else { print(scanner.panelError ?? "No response"); exit(1) }
         }
         wait { scanner.connected }
+        scanner.suspend()
+        precondition(!scanner.connected && scanner.panel == .off)
+        scanner.wake()
+        wait { scanner.connected }
+        precondition(scanner.panel == .off)
+        print("Opening initial session")
+        scanner.listen(true)
+        wait { scanner.panel == .ready }
+        scanner.suspend()
+        precondition(!scanner.connected && scanner.panel == .off)
+        print("Restoring session")
+        scanner.wake()
+        wait { scanner.connected && scanner.panel == .ready }
+        print("Wake and button restoration OK")
+        scanner.listen(false)
+        wait { scanner.panel == .off }
         for _ in 0..<2 {
             scanner.listen(true)
             wait { scanner.panel == .ready }

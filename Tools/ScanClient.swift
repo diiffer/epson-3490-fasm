@@ -1,24 +1,29 @@
 import Foundation
 import Darwin
+import AppKit
 
 // Только для двух терминалов. Приложение хранит ключ исключительно в памяти.
-private let sessionFile = FileManager.default.temporaryDirectory
-    .appendingPathComponent("scanline-cli-\(getuid()).session")
+private let sessionFile = Backend.sessionFile
 
 private func serve() throws {
+    Backend.recover()
     let binary = URL(fileURLWithPath: "build/server")
     let backend = Backend(binary: binary)
     defer { backend.stop() }
     let session = try backend.start(ScanRequest())
-    let fd = open(sessionFile.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+    let fd = open(sessionFile.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
     guard fd >= 0 else {
         throw Failure("Уже есть сеанс CLI. Если процесс аварийно завершился, проверь " + sessionFile.path)
     }
-    defer { unlink(sessionFile.path) }
     let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    defer { unlink(sessionFile.path); try? file.close() }
     try file.write(contentsOf: Data(session.name.utf8) + session.token)
-    try file.close()
     var stopped = false
+    let center = NSWorkspace.shared.notificationCenter
+    let observer = center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+        backend.interrupt()
+    }
+    defer { center.removeObserver(observer) }
     let signals = [SIGINT, SIGTERM, SIGHUP].map { number in
         signal(number, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: number, queue: .main)

@@ -5,8 +5,14 @@ set -euo pipefail
 if ./build/server-idle </dev/null 2>/dev/null; then exit 1; fi
 if head -c 32 /dev/zero | ./build/server-idle 2>/dev/null; then exit 1; fi
 key=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
-./build/server-idle <<< "$key" &
+pipe_dir=$(mktemp -d)
+mkfifo "$pipe_dir/owner"
+./build/server-idle < "$pipe_dir/owner" &
 parent=$!
+exec 4>"$pipe_dir/owner"
+unlink "$pipe_dir/owner"
+rmdir "$pipe_dir"
+printf '%s' "$key" >&4
 trap 'kill -TERM "$parent" 2>/dev/null || true; wait "$parent" || true' EXIT
 for ((i=0; i<100; i++)); do
     kill -0 "$parent"
