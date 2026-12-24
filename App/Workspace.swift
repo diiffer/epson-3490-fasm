@@ -147,7 +147,24 @@ final class Workspace: ObservableObject {
         if panel.runModal() == .OK, let url = panel.url { load(url) }
     }
 
-    func load(_ url: URL) {
+    func closeFile() {
+        guard source != nil, task == nil, !showingBed else { return }
+        original = nil
+        source = nil
+        output = nil
+        edits = Edits()
+        history.removeAll()
+        cropping = false
+        cropRect = .zero
+        display = .original
+        zoom = 1
+        lastFile = nil
+        title = "Рабочая область"
+        showingBed = overview != nil
+        note = "Файл закрыт"
+    }
+
+    func load(_ url: URL, button: EpsonButton? = nil) {
         task = "Открытие изображения…"
         queue.async {
             let frame = Result { try Frame.load(url) }
@@ -166,12 +183,35 @@ final class Workspace: ObservableObject {
                     self.zoom = 1
                     self.lastFile = url
                     self.note = "Оригинал открыт"
+                    switch button {
+                    case .pdf: self.addPage()
+                    case .copy:
+                        guard let frame = self.source else { return }
+                        let size = NSSize(width: Double(frame.w)*72/max(1, frame.dpi),
+                                          height: Double(frame.h)*72/max(1, frame.dpi))
+                        let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+                        view.image = NSImage(cgImage: frame.image, size: size)
+                        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+                        info.horizontalPagination = .fit
+                        info.verticalPagination = .fit
+                        let printJob = NSPrintOperation(view: view, printInfo: info)
+                        printJob.showsPrintPanel = true
+                        printJob.run()
+                    case .mail:
+                        guard let service = NSSharingService(named: .composeEmail),
+                              service.canPerform(withItems: [url]) else {
+                            self.error = "Нет почтовой программы. Скан сохранён в папке Scanline."
+                            return
+                        }
+                        service.perform(withItems: [url])
+                    default: break
+                    }
                 } catch { self.report(error) }
             }
         }
     }
 
-    func capture(_ scanner: Scanner, overviewOnly: Bool) {
+    func capture(_ scanner: Scanner, overviewOnly: Bool, button: EpsonButton? = nil) {
         let area = paper.rect(bed: scanner.bed, selection: selection)
         do {
             if !overviewOnly {
@@ -187,7 +227,7 @@ final class Workspace: ObservableObject {
                     self.showingBed = true
                     self.zoom = 1
                     self.note = "Выдели нужную область мышью"
-                case .file(let url): self.load(url)
+                case .file(let url): self.load(url, button: button)
                 }
             } catch { self.report(error) }
         }

@@ -51,7 +51,10 @@ struct Scanline: App {
 struct Studio: View {
     @ObservedObject var model: Workspace
     @ObservedObject var scanner: Scanner
-    var busy: Bool { scanner.active || model.task != nil }
+    @State private var confirmClose = false
+    @State private var hoveringClose = false
+    @State private var pressed: EpsonButton?
+    var busy: Bool { scanner.active || scanner.switching || model.task != nil }
     var body: some View {
         HStack(spacing: 6) {
             sidebar.disabled(model.cropping).frame(width: 276)
@@ -69,6 +72,26 @@ struct Studio: View {
         }
         .padding(6).background(Graphite.base)
         .preferredColorScheme(.dark).tint(accent)
+        .onReceive(scanner.presses) { key in
+            guard !busy, !model.cropping, !model.showPages, model.error == nil,
+                  pressed == nil, NSApp.modalWindow == nil,
+                  let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) ?? NSApp.mainWindow,
+                  window.attachedSheet == nil else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            pressed = key
+        }
+        .onChange(of: scanner.panelError) { _, error in
+            if let error { model.error = error }
+        }
+        .alert(item: $pressed) { key in
+            Alert(title: Text("Epson · " + key.rawValue),
+                  message: Text("\(model.paper.rawValue) · \(model.dpi) dpi"),
+                  primaryButton: .default(Text(key.action)) {
+                      guard scanner.panel == .ready, !busy else { return }
+                      model.capture(scanner, overviewOnly: false, button: key)
+                  }, secondaryButton: .cancel(Text("Отмена")))
+        }
         .sheet(isPresented: $model.showPages) { PagesView(model: model) }
         .alert("Scanline", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("Закрыть") { model.error = nil }
@@ -108,6 +131,12 @@ struct Studio: View {
                 Circle().fill(scanner.connected ? Color.green : Color.secondary).frame(width: 7, height: 7)
                 Text(scanner.connected ? "Подключён" : "Нет связи").font(.caption).foregroundStyle(.secondary)
             }.padding(.vertical, 16)
+            Toggle("Кнопки Epson", isOn: Binding(
+                get: { scanner.panel == .ready || scanner.panel == .opening },
+                set: { scanner.listen($0) }
+            )).toggleStyle(.switch).controlSize(.small)
+                .disabled(!scanner.connected || busy).padding(.bottom, 10)
+                .help("Включи для управления с корпуса. На время работы сканер занят Scanline.")
             VStack(spacing: 10) {
                 HStack {
                     Text("Область")
@@ -227,7 +256,27 @@ struct Studio: View {
                     .foregroundStyle(Graphite.cyan)
                 Text(model.showingBed ? "Обзор" : model.title)
                     .lineLimit(1).truncationMode(.middle).foregroundStyle(accent)
-            }.padding(.horizontal, 13).frame(height: 36)
+                if model.source != nil && !model.showingBed {
+                    Button {
+                        if model.edits != Edits() || model.output != nil { confirmClose = true }
+                        else { model.closeFile() }
+                    } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(hoveringClose ? Color.white : Graphite.label)
+                            .frame(width: 20, height: 20)
+                            .background(.white.opacity(hoveringClose ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 4))
+                            .contentShape(Rectangle())
+                    }
+                    .fixedSize().onHover { hoveringClose = $0 }
+                    .help("Закрыть файл").accessibilityLabel("Закрыть файл")
+                    .alert("Закрыть файл?", isPresented: $confirmClose) {
+                        Button("Отмена", role: .cancel) {}
+                        Button("Закрыть", role: .destructive) { model.closeFile() }
+                    } message: {
+                        Text("Несохранённые правки будут потеряны. Исходный файл и страницы PDF останутся.")
+                    }
+                }
+            }.padding(.leading, 13).padding(.trailing, 8).frame(height: 36)
                 .background(Graphite.selected, in: UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
                 .overlay(alignment: .bottom) { Rectangle().fill(accent).frame(height: 1) }
                 .padding(.top, 6).layoutPriority(-1)
@@ -260,7 +309,7 @@ struct Studio: View {
                     ProgressView(value: scanner.progress).frame(width: 95)
                     Text("\(Int(scanner.progress*100))%").monospacedDigit()
                 } else { ProgressView().controlSize(.small) }
-                Text(scanner.active ? scanner.message : (model.task ?? ""))
+                Text(scanner.active ? scanner.message : (model.task ?? "Кнопки Epson…"))
             } else {
                 if let url = model.lastFile {
                     Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {

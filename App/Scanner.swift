@@ -2,12 +2,78 @@ import Foundation
 import Combine
 import ImageCaptureCore
 
+enum EpsonButton: String, Identifiable {
+    case start = "Start"
+    case pdf = "PDF"
+    case copy = "Copy"
+    case mail = "E-mail"
+
+    var id: String { rawValue }
+
+    init?(event: String) {
+        switch event {
+        case ICButtonTypeScan: self = .start
+        case ICButtonTypeWeb: self = .pdf
+        case ICButtonTypeCopy: self = .copy
+        case ICButtonTypeMail: self = .mail
+        default: return nil
+        }
+    }
+
+    var action: String {
+        switch self {
+        case .start: return "Сканировать"
+        case .pdf: return "Сканировать и добавить в PDF"
+        case .copy: return "Сканировать и открыть окно печати"
+        case .mail: return "Сканировать и создать черновик письма"
+        }
+    }
+}
+
 enum Capture {
     case overview(Frame)
     case file(URL)
 }
 
 final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScannerDeviceDelegate {
+    enum Panel { case off, opening, ready, closing }
+    @Published private(set) var panel = Panel.off
+    @Published var panelError: String?
+    let presses = PassthroughSubject<EpsonButton, Never>()
+    private var panelTimer: Timer?
+    private var lastPress = Date.distantPast
+
+    var switching: Bool { panel == .opening || panel == .closing }
+
+    func listen(_ enabled: Bool) {
+        guard let s = device, !active, !switching, enabled != (panel == .ready) else { return }
+        panel = enabled ? .opening : .closing
+        panelTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.stopListening("Epson не подтвердил переключение кнопок")
+            if self.device?.hasOpenSession == true { self.device?.requestCloseSession() }
+        }
+        if enabled { s.requestOpenSession() }
+        else { s.requestCloseSession() }
+    }
+
+    private func stopListening(_ reason: String? = nil) {
+        panelTimer?.invalidate()
+        panelTimer = nil
+        panel = .off
+        panelError = reason
+    }
+
+    // Драйвер 3490 передаёт PDF как Web через этот Objective-C селектор.
+    @objc(device:didReceiveButtonPress:)
+    func device(_ d: ICDevice, pressed event: NSString) {
+        guard d === device, panel == .ready, !active,
+              let button = EpsonButton(event: event as String),
+              Date().timeIntervalSince(lastPress) > 0.6 else { return }
+        lastPress = Date()
+        presses.send(button)
+    }
+
     private let browser = ICDeviceBrowser()
     private var device: ICScannerDevice?
     private var timer: Timer?
@@ -50,6 +116,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
 
     func didRemove(_ d: ICDevice) {
         guard d === device else { return }
+        stopListening()
         connected = false
         device = nil
         if active { complete(.failure(Failure("Сканер отключён"))) }
@@ -58,7 +125,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     // nil означает обзор. Остальные координаты заданы в дюймах.
     func capture(area: CGRect?, dpi: Int, folder: URL,
                  completion: @escaping (Result<Capture, Error>) -> Void) {
-        guard let s = device, !active else {
+        guard let s = device, !active, !switching else {
             completion(.failure(Failure("Сканер отключён или занят")))
             return
         }
@@ -76,7 +143,8 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
         active = true
         deadline = Date().addingTimeInterval(30)
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tick() }
-        s.requestOpenSession()
+        if panel == .ready && s.hasOpenSession { deviceDidBecomeReady(s) }
+        else { s.requestOpenSession() }
     }
 
     private func tick() {
@@ -95,14 +163,26 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     }
 
     func device(_ d: ICDevice, didOpenSessionWithError error: Error?) {
-        guard d === device, active else { return }
+        guard d === device else { return }
+        if !active {
+            if let error { stopListening(error.localizedDescription) }
+            else if panel == .off { device?.requestCloseSession() }
+            return
+        }
         if let error {
             complete(.failure(Failure("Не удалось открыть Epson. Закрой другие программы сканирования. " + error.localizedDescription)))
         } else if cancelled { finish(.failure(CancellationError())) }
     }
 
     func deviceDidBecomeReady(_ d: ICDevice) {
-        guard d === device, !began, active, !closing else { return }
+        guard d === device else { return }
+        if panel == .opening {
+            panelTimer?.invalidate()
+            panelTimer = nil
+            panel = .ready
+            return
+        }
+        guard !began, active, !closing else { return }
         let current = timer
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, self.timer === current, self.active, !self.closing, !self.began,
@@ -164,6 +244,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     }
 
     func shutdown() {
+        stopListening()
         cancel()
         if device?.hasOpenSession == true { device?.requestCloseSession() }
         browser.stop()
@@ -187,19 +268,32 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     }
 
     func device(_ d: ICDevice, didEncounterError error: Error?) {
-        if let error { finish(.failure(error)) }
+        guard d === device, let error else { return }
+        if active { finish(.failure(error)) }
+        else if panel != .off {
+            stopListening(error.localizedDescription)
+            if d.hasOpenSession { d.requestCloseSession() }
+        }
     }
 
     private func finish(_ value: Result<Capture, Error>) {
         guard active, !closing else { return }
         closing = true
-        result = cancelled ? .failure(CancellationError()) : value
+        let outcome = cancelled ? .failure(CancellationError()) : value
+        result = outcome
+        if panel == .ready, device?.hasOpenSession == true, case .success = outcome {
+            complete(outcome)
+            return
+        }
+        stopListening()
         deadline = Date().addingTimeInterval(10)
         if device?.hasOpenSession == true { device?.requestCloseSession() }
-        else { complete(result!) }
+        else { complete(outcome) }
     }
 
     func device(_ d: ICDevice, didCloseSessionWithError error: Error?) {
+        guard d === device else { return }
+        stopListening(error?.localizedDescription)
         guard active else { return }
         if let error { complete(.failure(error)) }
         else { complete(result ?? .failure(Failure("Сеанс прерван"))) }
