@@ -61,7 +61,6 @@ struct Studio: View {
                 VStack(spacing: 0) {
                     toolbar.disabled(model.cropping)
                     if model.source != nil && !model.showingBed {
-                        Divider()
                         EditingBar(model: model).disabled(busy)
                     }
                     PreviewCanvas(model: model, scanner: scanner)

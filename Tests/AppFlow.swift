@@ -37,6 +37,25 @@ struct AppFlow {
             precondition(saved.w == 3 && saved.h == 3 && abs(saved.dpi-300) < 1)
             print("Mode", mode, "OK")
         }
+        var page = Data(repeating: 40, count: 240*180*3)
+        for y in 20..<160 {
+            for x in 30..<210 {
+                let i = (y*240+x)*3
+                for k in 0..<3 { page[i+k] = 235 }
+            }
+        }
+        page[12] = 255
+        func analyze(_ pixels: Data, _ mode: ScanRequest.Analysis) throws -> [Int32] {
+            let bytes = try job.process(pixels, width: 240, height: 180, jobs: 4,
+                                        threshold: nil, median: false, port: port, analysis: mode)
+            return bytes.withUnsafeBytes { Array($0.bindMemory(to: Int32.self)) }
+        }
+        let bounds = try analyze(page, .bounds)
+        precondition(bounds == [30,20,210,160])
+        let blank = Data(repeating: 255, count: page.count)
+        let empty = try analyze(blank, .bounds)
+        precondition(empty[2] == 0 && empty[3] == 0)
+        print("Bounds OK")
         do { try source.save(file); fatalError("Overwrite") } catch { print("Overwrite blocked") }
         do { try Frame.validate(10000, 10000); fatalError("Limit") } catch { print("Size limit OK") }
         job.cancel()

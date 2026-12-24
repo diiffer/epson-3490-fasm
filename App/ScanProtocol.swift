@@ -64,6 +64,10 @@ func receive(_ fd: Int32, _ count: Int) throws -> Data {
 
 // Один экземпляр на запрос. Отмена прерывает блокирующий recv или send.
 final class ScanRequest {
+    enum Analysis: UInt8 {
+        case bounds = 10
+    }
+
     private let lock = NSLock()
     private var socketFD: Int32 = -1
     private var cancelled = false
@@ -82,12 +86,12 @@ final class ScanRequest {
     }
 
     func process(_ rgb: Data, width w: Int, height h: Int, jobs: UInt8,
-                 threshold: UInt8?, median: Bool, port: UInt16 = 3490) throws -> Data {
+                 threshold: UInt8?, median: Bool, port: UInt16 = 3490, analysis: Analysis? = nil) throws -> Data {
         guard w > 0, h > 0, w <= limit / 3 / h, rgb.count == w*h*3,
               (1...8).contains(jobs) else { throw Failure("Недопустимый размер кадра или число процессов") }
         try check()
         var request = Data("SCAN".utf8)
-        request.append(contentsOf: [1, median ? 3 : (threshold == nil ? 1 : 2), jobs, threshold ?? 0])
+        request.append(contentsOf: [1, analysis?.rawValue ?? (median ? 3 : (threshold == nil ? 1 : 2)), jobs, threshold ?? 0])
         let id = UInt32.random(in: 0...UInt32.max)
         for value in [id, UInt32(w), UInt32(h), UInt32(w*h*3)] {
             withUnsafeBytes(of: value.littleEndian) { request.append(contentsOf: $0) }
@@ -111,9 +115,10 @@ final class ScanRequest {
         }
         guard response[7] == 0 else { throw Failure("Ошибка сервиса, код \(response[7])") }
         let length = response.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt32.self) }
-        guard length.littleEndian == w*h, response[6] == min(Int(jobs), h) else {
+        let count = analysis == nil ? w*h : 16
+        guard length.littleEndian == count, response[6] == min(Int(jobs), h) else {
             throw Failure("Неверные параметры результата")
         }
-        return try receive(fd, w*h)
+        return try receive(fd, count)
     }
 }

@@ -190,6 +190,47 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func analyze(_ mode: ScanRequest.Analysis) {
+        guard let source, task == nil else { return }
+        let job = ScanRequest()
+        request = job
+        task = "Анализ документа · FASM…"
+        let n = UInt8(jobs)
+        queue.async {
+            let result = Result { () throws -> [Int] in
+                let frame = try Edits().apply(to: source, maxSide: 1600)
+                let rgb = try frame.rgb(job)
+                let port = try self.backend.start(job)
+                let bytes = try job.process(rgb, width: frame.w, height: frame.h, jobs: n,
+                                            threshold: nil, median: false, port: port, analysis: mode)
+                return bytes.withUnsafeBytes { raw in
+                    (0..<4).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: Int32.self)) }
+                } + [frame.w, frame.h]
+            }
+            DispatchQueue.main.async {
+                self.task = nil
+                self.request = nil
+                do {
+                    try job.check()
+                    let v = try result.get()
+                    let w = CGFloat(v[4]), h = CGFloat(v[5])
+                    guard v[0] >= 0, v[1] >= 0, v[2] <= v[4], v[3] <= v[5],
+                          v[2]-v[0] >= 8, v[3]-v[1] >= 8 else {
+                        self.note = "Границы не найдены. Выдели лист вручную."
+                        return
+                    }
+                    let box = CGRect(x: CGFloat(v[0])/w, y: CGFloat(v[1])/h,
+                                     width: CGFloat(v[2]-v[0])/w, height: CGFloat(v[3]-v[1])/h)
+                    self.beginCrop()
+                    self.zoom = 1
+                    self.cropRect = box.insetBy(dx: -0.01, dy: -0.01)
+                        .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                    self.note = "Проверь рамку перед обрезкой"
+                } catch { self.report(error) }
+            }
+        }
+    }
+
     func process() {
         guard let source else { return }
         let job = ScanRequest()

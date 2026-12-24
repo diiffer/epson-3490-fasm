@@ -13,6 +13,8 @@ section '.bss' writable
     rows rd 1
     length_bytes rd 1
     map_size rq 1
+    result rd 4
+    reply_ptr rq 1
 
 section '.text' executable
 handle_request:
@@ -25,6 +27,8 @@ handle_request:
     cmp byte [version], 1
     jne .invalid
     mov dword [level], -1
+    cmp byte [operation], 10
+    je .size
     cmp byte [operation], 1
     je .size
     cmp byte [operation], 3
@@ -47,6 +51,13 @@ handle_request:
     mov [width], rax
     mov ecx, [rows]
     mov [height], rcx
+    cmp byte [operation], 10
+    jb .multiply
+    cmp eax, 1600
+    ja .large
+    cmp ecx, 1600
+    ja .large
+.multiply:
     ; Произведение двух uint32 помещается в 64 бита
     imul rax, rcx
     test rax, rax
@@ -80,6 +91,17 @@ handle_request:
     call run_workers
     cmp byte [cancelled], 0
     jne .failed
+    mov rsi, [gray]
+    mov [reply_ptr], rsi
+    cmp byte [operation], 10
+    jb .reply
+    mov edi, result
+    mov edx, [cols]
+    mov ecx, [rows]
+    call find_bounds
+    mov qword [reply_ptr], result
+    mov r13d, 16
+.reply:
     mov byte [param], 0
     mov rax, [workers]
     mov [jobs], al
@@ -88,7 +110,7 @@ handle_request:
     mov edx, HEADER_SIZE
     call send_all
     jc .free
-    mov rsi, [gray]
+    mov rsi, [reply_ptr]
     mov rdx, r13
     call send_all
     jmp .free

@@ -14,6 +14,8 @@ struct EditingBar: View {
                     model.edit { $0.trim(model.cropRect) }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.return)
             } else {
+                Button { model.analyze(.bounds) } label: { Label("Границы", systemImage: "viewfinder") }
+                    .help("Найти границы документа через FASM")
                 Button { model.beginCrop() } label: { Label("Обрезать", systemImage: "crop") }
                     .keyboardShortcut("k").help("Выбрать часть снимка")
                 Button { model.edit { $0.rotate(right: false) } } label: { Image(systemName: "rotate.left") }
@@ -31,6 +33,17 @@ struct EditingBar: View {
                 Spacer()
                 Text(model.title).font(.caption).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
             }
-        }.buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 38)
+        }.buttonStyle(.borderless).padding(.horizontal, 18).frame(height: 42)
+        .scanGlass().padding(.horizontal, 12).padding(.vertical, 7)
+    }
+}
+
+extension View {
+    @ViewBuilder func scanGlass() -> some View {
+        if #available(macOS 26, *) {
+            self.glassEffect(.regular, in: Capsule())
+        } else {
+            self.background(.regularMaterial, in: Capsule())
+        }
     }
 }

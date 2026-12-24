@@ -1,5 +1,6 @@
 format elf64
 public _start
+extrn find_bounds
 extrn grayscale
 extrn threshold
 SERVER = 1
