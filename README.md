@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 9 · Изоляция и восстановление
 
-[План разработки](PLAN.md) · Этап 9. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-8-buttons) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-10-workspace)
+
+SCAN v2 проверяет ключ сеанса и размеры запросов. Docker работает без внешней сети. После сна приложение ждёт закрытия старого USB-сеанса перед повторным подключением.
+
+**Как проверить**
+
+Запусти проверки WakeFlow и ButtonFlow без аргументов. Они моделируют события без физических проходов каретки.
 
 ## Сборка приложения на Mac
 
