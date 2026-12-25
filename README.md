@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 5 · Первый многостраничный PDF
 
-[План разработки](PLAN.md) · Этап 5. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-edit) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-ui)
+
+Снимки собираются в документ. Порядок страниц можно изменить перед сохранением.
+
+**Как проверить**
+
+Добавь два разных кадра, поменяй их местами и проверь первую страницу сохранённого PDF.
 
 ## Сборка приложения на Mac
 
