@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 6 · Выравнивание текста
 
-[План разработки](PLAN.md) · Этап 5. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-bounds) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-background)
+
+FASM сравнивает проекции контрастных точек под разными углами. По найденному наклону Core Image поворачивает снимок.
+
+**Как проверить**
+
+Выровняй слегка наклонённый текст и проверь углы кадра. При узких полях выравнивай до обрезки.
 
 ## Сборка приложения на Mac
 
