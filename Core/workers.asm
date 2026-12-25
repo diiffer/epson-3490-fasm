@@ -163,18 +163,9 @@ end if
 ; rdi — первый пиксель, rsi — количество пикселей
 process_pixels:
 if defined SERVER
-    PAPER = -3
-    cmp dword [level], PAPER
-    jne .normal
-    mov rdx, rdi
-    mov rcx, rsi
-    mov rdi, [pixels]
-    mov rsi, [gray]
-    mov r8, [width]
-    mov r9, [height]
-    imul r9, r8
-    jmp clean_paper
-.normal:
+    CHAIN = -3
+    cmp dword [level], CHAIN
+    je process_step
 end if
     cmp dword [level], MEDIAN
     je filter_rows

@@ -98,6 +98,21 @@ struct AppFlow {
                                         threshold: nil, median: false, session: session, paper: true)
         precondition(processed.count == 2480 * 3508 && processed.allSatisfy { $0 == 255 })
         print("A4 over isolated channel OK")
+        let chain: [FilterStep] = [.median, .clean, .binary]
+        let document = try job.process(a4, width: 2480, height: 3508, jobs: 4, threshold: 200,
+                                       median: false, session: session, pipeline: chain)
+        precondition(document == processed)
+        let reversed = try job.process(a4, width: 2480, height: 3508, jobs: 4, threshold: 200,
+                                       median: false, session: session, pipeline: Array(chain.reversed()))
+        precondition(reversed.count == document.count && reversed.allSatisfy { $0 == 0 })
+        for steps: [FilterStep] in [[], [.clean], [.binary, .binary]] {
+            do {
+                _ = try job.process(rgb, width: 3, height: 3, jobs: 1, threshold: 128,
+                                    median: false, session: session, pipeline: steps)
+                fatalError("Invalid pipeline accepted")
+            } catch is Failure {}
+        }
+        print("A4 pipeline, reversed order and request validation OK")
         Backend.recover()
         precondition(engine.running)
         engine.interrupt()

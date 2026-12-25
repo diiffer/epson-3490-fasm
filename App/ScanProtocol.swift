@@ -9,6 +9,12 @@ struct Failure: LocalizedError {
 
 let limit = 128 * 1024 * 1024
 
+enum FilterStep: UInt8, CaseIterable {
+    case median = 3
+    case clean = 5
+    case binary = 2
+}
+
 struct ScanSession {
     let name: String
     let token: Data
@@ -80,20 +86,35 @@ final class ScanRequest {
 
     func process(_ rgb: Data, width w: Int, height h: Int, jobs: UInt8,
                  threshold: UInt8?, median: Bool, session: ScanSession,
-                 analysis: Analysis? = nil, paper: Bool = false) throws -> Data {
+                 analysis: Analysis? = nil, paper: Bool = false, pipeline: [FilterStep]? = nil) throws -> Data {
         guard w > 0, h > 0, w <= limit / 3 / h, rgb.count == w*h*3,
               (1...8).contains(jobs) else { throw Failure("Недопустимый размер кадра или число процессов") }
-        guard session.token.count == 32, analysis == nil || max(w, h) <= 1600,
-              [threshold != nil, median, analysis != nil, paper].filter({ $0 }).count <= 1 else {
+        guard session.token.count == 32, analysis == nil || max(w, h) <= 1600 else {
             throw Failure("Некорректные параметры обработки или ключ сеанса")
         }
         try check()
+        let operation: UInt8
+        if let pipeline {
+            guard analysis == nil, !paper, !median, (1...3).contains(pipeline.count),
+                  Set(pipeline).count == pipeline.count, pipeline.contains(.binary) == (threshold != nil) else {
+                throw Failure("Проверь порядок фильтров и порог бинаризации")
+            }
+            operation = 6
+        } else {
+            guard [threshold != nil, median, analysis != nil, paper].filter({ $0 }).count <= 1 else {
+                throw Failure("Для нескольких фильтров выбери цепочку")
+            }
+            operation = analysis?.rawValue ?? (paper ? 5 : median ? 3 : threshold == nil ? 1 : 2)
+        }
         var request = Data("SCAN".utf8)
-        let filter: UInt8 = paper ? 5 : median ? 3 : threshold == nil ? 1 : 2
-        request.append(contentsOf: [2, analysis?.rawValue ?? filter, jobs, threshold ?? 0])
+        request.append(contentsOf: [2, operation, jobs, threshold ?? 0])
         let id = UInt32.random(in: 0...UInt32.max)
         for value in [id, UInt32(w), UInt32(h), UInt32(w*h*3)] {
             withUnsafeBytes(of: value.littleEndian) { request.append(contentsOf: $0) }
+        }
+        if let pipeline {
+            request.append(contentsOf: pipeline.map(\.rawValue))
+            request.append(contentsOf: repeatElement(UInt8(0), count: 3 - pipeline.count))
         }
         let (fd, relay) = try session.connect()
         lock.lock()
@@ -111,7 +132,16 @@ final class ScanRequest {
         guard try receive(fd, 1) == Data([2]) else { throw Failure("Сервер отклонил ключ сеанса") }
         try sendAll(fd, request)
         try sendAll(fd, rgb)
+        // Сервер отводит до 45 секунд на все проходы. Допускаем задержку relay.
+        if pipeline != nil {
+            var timeout = timeval(tv_sec: 50, tv_usec: 0)
+            let size = socklen_t(MemoryLayout<timeval>.size)
+            guard setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, size) == 0 else {
+                throw Failure("Не удалось настроить ожидание цепочки")
+            }
+        }
         let response = try receive(fd, 24)
+        if pipeline != nil { try configureChannel(fd) }
         guard response.prefix(6) == request.prefix(6), response[8..<20] == request[8..<20] else {
             throw Failure("Ответ не соответствует заданию")
         }

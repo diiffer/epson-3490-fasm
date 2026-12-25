@@ -1,4 +1,5 @@
 """Проверки протокола с хоста. Требуется запущенный сервер."""
+import itertools
 import json
 import os
 import re
@@ -104,6 +105,33 @@ def check(w, h, op, jobs, t, fragment=False):
     assert pixels == bytes(expected)
 
 
+def pipeline(w, h, jobs, steps, threshold=135):
+    rgb = bytes((i * 43 + i // 7 * 17) % 256 for i in range(w*h*3))
+    t = threshold if 2 in steps else 0
+    with connect() as sock:
+        sock.sendall(request(w, h, 6, jobs, t))
+        for code in bytes(steps).ljust(3, b"\0"):
+            sock.sendall(bytes([code]))
+        sock.sendall(rgb)
+        assert receive(sock, 24) == request(w, h, 6, min(h, jobs), 0, w*h)
+        actual = receive(sock, w*h)
+    values = [(77*r + 150*g + 29*b) // 256 for r, g, b in zip(*[iter(rgb)]*3)]
+    for code in steps:
+        src = values.copy()
+        for i, pixel in enumerate(src):
+            y, x = divmod(i, w)
+            if code == 2:
+                values[i] = 255 if pixel >= t else 0
+            elif code == 3 and 0 < x < w-1 and 0 < y < h-1:
+                values[i] = sorted(src[i+j+k] for j in (-w, 0, w) for k in (-1, 0, 1))[4]
+            elif code == 5:
+                white = max(src[ny*w+nx] for d in (0, 3, 8, 16)
+                            for nx, ny in ((x+d,y), (x-d,y), (x,y+d), (x,y-d))
+                            if 0 <= nx < w and 0 <= ny < h)
+                values[i] = min(255, pixel * 255 // max(144, white-12))
+    assert actual == bytes(values), (w, h, jobs, steps)
+
+
 for index in (0, 31):
     wrong = bytearray(token)
     wrong[index] ^= 1
@@ -114,6 +142,24 @@ print("Wrong session keys rejected")
 check(31, 7, 1, 8, 0, True)
 check(513, 257, 2, 4, 128)
 check(89, 11, 3, 8, 0, True)
+for count in (1, 2, 3):
+    for steps in itertools.permutations((3, 5, 2), count):
+        pipeline(37, 19, 8, steps)
+for w, h in [(1, 1), (2, 9), (8, 2), (3, 3), (35, 8), (31, 25)]:
+    pipeline(w, h, 8, (3, 5, 2))
+for jobs in (1, 2, 4, 8):
+    pipeline(41, 33, jobs, (5, 3))
+pipeline(13, 11, 3, (5, 2), 0)
+pipeline(13, 11, 3, (3, 2), 255)
+for steps, t in [([0, 0, 0], 0), ([3, 0, 5], 0), ([5, 5, 0], 0), ([2, 4, 0], 1),
+                 ([3, 5, 0], 1), ([255, 0, 0], 0), ([2, 3, 2], 0)]:
+    with connect() as sock:
+        sock.sendall(request(1, 1, 6, 1, t) + bytes(steps))
+        reply = header.unpack(receive(sock, header.size))
+        assert reply[4] == 1 and reply[-1] == 0
+check(13, 5, 1, 2, 0)
+print("All 15 filter orders, strip boundaries, tiny frames and invalid chains OK")
+
 for packet, code in [
     (request(1, 1, magic=b"XXXX"), 1), (request(1, 1, version=1), 1),
     (request(1, 1, t=1), 1), (request(1601, 1, op=10), 2),

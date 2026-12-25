@@ -59,11 +59,23 @@ func run() throws {
     let args = CommandLine.arguments
     if args.count == 2 && args[1] == "--server" { return try serve() }
     guard (4...5).contains(args.count), let jobs = UInt8(args[3]), (1...8).contains(jobs) else {
-        throw Failure("Usage: scan-client input.ppm output.pgm workers [threshold|median]")
+        throw Failure("Usage: scan-client input.ppm output.pgm workers [median,clean,128]")
     }
-    let median = args.count == 5 && args[4] == "median"
-    let threshold = args.count == 5 ? UInt8(args[4]) : nil
-    if args.count == 5 && !median && threshold == nil { throw Failure("Порог должен быть от 0 до 255") }
+    var steps = [FilterStep]()
+    var threshold: UInt8?
+    if args.count == 5 {
+        for part in args[4].components(separatedBy: ",") {
+            switch part {
+            case "median": steps.append(.median)
+            case "clean": steps.append(.clean)
+            default:
+                guard let value = UInt8(part) else { throw Failure("Укажи median, clean или порог 0…255") }
+                threshold = value
+                steps.append(.binary)
+            }
+        }
+        guard Set(steps).count == steps.count else { throw Failure("Фильтры не должны повторяться") }
+    }
 
     // Формат заголовка соответствует ToPPM и Tests/fixture.c
     let input = try Data(contentsOf: URL(fileURLWithPath: args[1]), options: .mappedIfSafe)
@@ -79,7 +91,9 @@ func run() throws {
     }
 
     let pixels = try ScanRequest().process(input.dropFirst(end), width: w, height: h,
-                                           jobs: jobs, threshold: threshold, median: median, session: try clientSession())
+                                           jobs: jobs, threshold: threshold, median: steps == [.median],
+                                           session: try clientSession(), paper: steps == [.clean],
+                                           pipeline: steps.count > 1 ? steps : nil)
     var pgm = Data("P5\n\(w) \(h)\n255\n".utf8)
     pgm.append(pixels)
     try pgm.write(to: URL(fileURLWithPath: args[2]), options: .withoutOverwriting)

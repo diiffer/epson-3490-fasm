@@ -8,6 +8,7 @@ extrn threshold
 SERVER = 1
 include 'workers.asm'
 include 'session.asm'
+include 'pipeline.asm'
 include 'protocol.asm'
 include 'relay.asm'
 

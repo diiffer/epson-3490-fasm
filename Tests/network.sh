@@ -11,4 +11,7 @@ build/scan-client build/test.ppm "$tmp/median.pgm" 2 median
 cmp "$tmp/median.pgm" build/gray.pgm
 cmp "$tmp/gray.pgm" build/gray.pgm
 cmp "$tmp/bw.pgm" build/binary.pgm
+build/scan-client build/test.ppm "$tmp/chain.pgm" 4 median,clean,128
+build/scan-client build/test.ppm "$tmp/chain1.pgm" 1 median,clean,128
+cmp "$tmp/chain.pgm" "$tmp/chain1.pgm"
 echo 'Swift client matches FASM file mode'

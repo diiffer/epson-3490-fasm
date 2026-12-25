@@ -20,6 +20,21 @@ struct WorkspaceFlow {
             }
             precondition(model.task == nil && (model.error != nil) == expectError, model.error ?? "Тайм-аут")
         }
+        model.chainMode = true
+        model.setChain([.median, .clean, .binary])
+        model.moveStep(.clean, to: .median)
+        model.toggleStep(.binary)
+        precondition(model.chain == [.clean, .median] && !model.usesThreshold)
+        model.toggleStep(.median)
+        model.toggleStep(.clean)
+        precondition(model.chain == [.clean])
+        model.toggleStep(.median)
+        model.toggleStep(.binary)
+        model.threshold = 147
+        model.filter = .clean
+        let restored = Workspace(defaults: defaults)
+        precondition(restored.chainMode && restored.chain == [.clean, .median, .binary])
+        precondition(restored.usesThreshold && restored.threshold == 147)
         model.folder = folder
         precondition(Workspace(defaults: defaults).folder.path == folder.path)
         let urls = try [80, 120, 160].map { width in
@@ -41,9 +56,15 @@ struct WorkspaceFlow {
             model.process()
             wait()
             precondition(model.output?.w == 100 && model.display == .compare)
+            precondition(model.active?.outputNote?.contains("147") == true)
+            model.chainMode = false
             model.select(ids[1])
             precondition(model.output == nil && model.display == .original)
+            model.process()
+            wait()
+            precondition(model.active?.outputNote?.contains("Удалить фон") == true)
             model.select(ids[0])
+            precondition(model.note.contains("147"))
             precondition(model.output?.w == 100 && model.display == .compare)
         }
         model.zoom = 2

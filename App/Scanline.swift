@@ -152,30 +152,32 @@ struct Studio: View {
                     Spacer()
                 }.padding(.horizontal, 16).frame(height: 42)
                 Divider()
-                ScrollView {
-                    settings.padding(.horizontal, 16).padding(.bottom, 8)
+                GeometryReader { geo in
+                    ScrollView {
+                        settings(compact: geo.size.height < 550).padding(.horizontal, 16).padding(.bottom, 5)
+                    }
                 }
-                primaryAction.padding(.horizontal, 16).padding(.vertical, 14)
+                primaryAction.padding(.horizontal, 16).padding(.vertical, 9)
             }.graphitePanel()
             documentBox.padding(10).graphitePanel()
         }
     }
 
-    private var settings: some View {
+    private func settings(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 section("СКАНЕР")
                 Spacer()
                 Circle().fill(scanner.connected ? Color.green : Color.secondary).frame(width: 7, height: 7)
                 Text(scanner.connected ? "Подключён" : "Нет связи").font(.caption).foregroundStyle(.secondary)
-            }.padding(.vertical, 16)
+            }.padding(.vertical, compact ? 6 : 16)
             Toggle("Кнопки Epson", isOn: Binding(
                 get: { scanner.panel == .ready || scanner.panel == .opening },
                 set: { scanner.listen($0) }
             )).toggleStyle(.switch).controlSize(.small)
-                .disabled(!scanner.connected || busy).padding(.bottom, 10)
+                .disabled(!scanner.connected || busy).padding(.bottom, compact ? 5 : 10)
                 .help("Включи для управления с корпуса. На время работы сканер занят Scanline.")
-            VStack(spacing: 10) {
+            VStack(spacing: compact ? 5 : 10) {
                 HStack {
                     Text("Область")
                     Spacer()
@@ -213,39 +215,27 @@ struct Studio: View {
                     Label("Сканировать", systemImage: "scanner").frame(maxWidth: .infinity)
                 }.buttonStyle(PanelButton(primary: true)).keyboardShortcut("r").disabled(large)
             }.disabled(!scanner.connected || busy)
-            Divider().padding(.vertical, 16)
+            Divider().padding(.vertical, compact ? 6 : 16)
             HStack {
                 section("ОБРАБОТКА")
                 Spacer()
                 Text("FASM").font(.system(size: 10, weight: .bold, design: .monospaced))
                     .padding(.horizontal, 7).padding(.vertical, 3).background(.secondary.opacity(0.1), in: Capsule())
-            }.padding(.bottom, 10)
-            ForEach(Filter.allCases, id: \.self) { mode in
-                Button { model.filter = mode } label: {
-                    HStack {
-                        Image(systemName: mode.icon).frame(width: 18)
-                        Text(mode.rawValue)
-                        Spacer()
-                        if model.filter == mode { Image(systemName: "checkmark").font(.caption) }
-                    }.padding(.horizontal, 9).frame(height: 33)
-                    .foregroundStyle(model.filter == mode ? accent : Graphite.label)
-                    .background(model.filter == mode ? Graphite.selected : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
-                }.buttonStyle(.plain).help(mode.hint).disabled(busy)
-            }
-            if model.filter == .binary {
+            }.padding(.bottom, compact ? 5 : 10)
+            FilterPanel(model: model).disabled(busy)
+            if model.usesThreshold {
                 HStack {
                     Text("Порог")
                     Slider(value: $model.threshold, in: 0...255, step: 1)
                     Text("\(Int(model.threshold))").monospacedDigit().frame(width: 30)
-                }.padding(.top, 12).disabled(busy)
+                }.padding(.top, compact ? 5 : 12).disabled(busy)
             }
             HStack {
                 Text("Процессы")
                 Spacer()
                 Stepper("\(model.jobs)", value: $model.jobs, in: 1...8)
                     .monospacedDigit().fixedSize()
-            }.padding(.top, 15).disabled(busy)
+            }.padding(.top, compact ? 5 : 15).disabled(busy)
         }
     }
 
@@ -258,7 +248,7 @@ struct Studio: View {
             }.disabled(!scanner.active && model.request == nil).keyboardShortcut(.cancelAction).controlSize(.large)
         } else {
             Button(action: model.process) {
-                Label("Обработать", systemImage: "wand.and.stars").frame(maxWidth: .infinity)
+                Label(model.chainMode ? "Применить цепочку" : "Обработать", systemImage: "wand.and.stars").frame(maxWidth: .infinity)
             }.buttonStyle(PanelButton(primary: true))
             .disabled(model.source == nil || model.showingBed).keyboardShortcut(.return)
         }

@@ -26,6 +26,8 @@ handle_request:
     jne .invalid
     cmp byte [version], 2
     jne .invalid
+    cmp byte [operation], PIPELINE
+    je .mode
     cmp byte [operation], 2
     je .mode
     cmp byte [param], 0
@@ -36,8 +38,14 @@ handle_request:
     je .size
     cmp byte [operation], 10
     je .size
-    cmp byte [operation], 5
+    cmp byte [operation], PIPELINE
     je .size
+    cmp byte [operation], STEP_PAPER
+    jne .single
+    mov byte [steps], STEP_PAPER
+    mov word [steps + 1], 0
+    jmp .size
+.single:
     cmp byte [operation], 1
     je .size
     cmp byte [operation], 3
@@ -78,6 +86,15 @@ handle_request:
     cmp [length_bytes], r14d
     jne .invalid
 
+    cmp byte [operation], PIPELINE
+    jne .allocate
+    mov esi, steps
+    mov edx, STEP_COUNT
+    call receive_all
+    jc .done
+    call check_steps
+    jc .invalid
+.allocate:
     ; Один mmap для RGB и Gray8
     lea rsi, [r13 + r14]
     mov [map_size], rsi
@@ -104,15 +121,14 @@ handle_request:
     call run_workers
     cmp byte [cancelled], 0
     jne .failed
-    cmp byte [operation], 5
+    cmp byte [operation], PIPELINE
+    je .chain
+    cmp byte [operation], STEP_PAPER
     jne .gray
-    ; Все полосы Gray8 готовы. RGB больше не нужен, пишем результат поверх него
-    mov dword [level], PAPER
-    call run_workers
+.chain:
+    call run_pipeline
     cmp byte [cancelled], 0
     jne .failed
-    mov rsi, [pixels]
-    mov [reply_ptr], rsi
     jmp .reply
 .gray:
     mov rsi, [gray]

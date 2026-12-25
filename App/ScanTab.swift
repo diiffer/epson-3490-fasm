@@ -7,6 +7,7 @@ struct ScanTab: Identifiable {
     let original: Frame
     var source: Frame
     var output: Frame?
+    var outputNote: String?
     var display = Display.original
     var zoom: CGFloat = 1
     var fraction: CGFloat = 0.5
@@ -41,6 +42,7 @@ struct ScanTab: Identifiable {
         source = frame
         edits = value
         output = nil
+        outputNote = nil
         display = .original
         zoom = 1
     }

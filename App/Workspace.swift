@@ -26,6 +26,24 @@ enum Filter: String, CaseIterable {
     }
 }
 
+extension FilterStep {
+    var filter: Filter {
+        switch self {
+        case .median: return .median
+        case .clean: return .clean
+        case .binary: return .binary
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .median: return "Медиана"
+        case .clean: return "Фон"
+        case .binary: return "Ч/б"
+        }
+    }
+}
+
 enum Paper: String, CaseIterable {
     case a4 = "A4"
     case photo = "10 × 15 см"
@@ -228,6 +246,28 @@ final class Workspace: ObservableObject {
     @Published var paper = Paper.a4 { didSet { defaults.set(paper.rawValue, forKey: "paper") } }
     @Published var dpi = 300 { didSet { defaults.set(dpi, forKey: "dpi") } }
     @Published var filter = Filter.gray { didSet { defaults.set(filter.rawValue, forKey: "filter") } }
+    @Published var chainMode = false { didSet { defaults.set(chainMode, forKey: "chainMode") } }
+    @Published private(set) var chain = FilterStep.allCases {
+        didSet { defaults.set(chain.map { Int($0.rawValue) }, forKey: "filterChain") }
+    }
+    var usesThreshold: Bool { chainMode ? chain.contains(.binary) : filter == .binary }
+
+    func setChain(_ steps: [FilterStep]) {
+        guard !steps.isEmpty, Set(steps).count == steps.count else { return }
+        chain = steps
+    }
+
+    func toggleStep(_ step: FilterStep) {
+        setChain(chain.contains(step) ? chain.filter { $0 != step } : chain + [step])
+    }
+
+    func moveStep(_ step: FilterStep, to target: FilterStep) {
+        guard let i = chain.firstIndex(of: step), let j = chain.firstIndex(of: target), i != j else { return }
+        var steps = chain
+        steps.insert(steps.remove(at: i), at: j)
+        setChain(steps)
+    }
+
     @Published var threshold = 128.0 { didSet { defaults.set(threshold, forKey: "threshold") } }
     @Published var jobs = 4 { didSet { defaults.set(jobs, forKey: "jobs") } }
     @Published var note = "Готово к работе"
@@ -249,6 +289,11 @@ final class Workspace: ObservableObject {
     init(defaults stored: UserDefaults = .standard) {
         defaults = stored
         folder = stored.url(forKey: "scanFolder") ?? Self.defaultFolder
+        chainMode = stored.bool(forKey: "chainMode")
+        if let codes = stored.array(forKey: "filterChain") as? [Int] {
+            let steps = codes.compactMap { UInt8(exactly: $0).flatMap(FilterStep.init(rawValue:)) }
+            if steps.count == codes.count { setChain(steps) }
+        }
         if let f = Filter(rawValue: stored.string(forKey: "filter") ?? "") { filter = f }
         if let p = Paper(rawValue: stored.string(forKey: "paper") ?? ""), p != .custom { paper = p }
         let n = stored.integer(forKey: "jobs")
@@ -317,7 +362,7 @@ final class Workspace: ObservableObject {
         activeID = id
         showingBed = false
         lastFile = tab.lastFile
-        note = tab.title
+        note = tab.outputNote ?? tab.title
     }
 
     func cycle(_ delta: Int) {
@@ -499,19 +544,24 @@ final class Workspace: ObservableObject {
     }
 
     func process() {
-        guard let source else { return }
+        guard let source, let id = activeID, task == nil, !showingBed, !cropping else { return }
         let job = ScanRequest()
         request = job
         task = "Подготовка RGB…"
-        let mode = filter, t = UInt8(threshold), n = UInt8(jobs)
+        let mode = filter, n = UInt8(jobs)
+        let steps = chainMode ? chain : nil
+        let t = usesThreshold ? UInt8(threshold) : nil
+        let title = steps?.map(\.shortName).joined(separator: " → ") ?? mode.rawValue
+        let summary = title + (t.map { " · порог \($0)" } ?? "") + " · FASM"
         queue.async {
             let result = Result { () throws -> Frame in
                 let rgb = try source.rgb(job)
                 DispatchQueue.main.async { self.task = "Подключение к FASM…" }
                 let session = try self.backend.start(job)
-                DispatchQueue.main.async { self.task = "Обработка · \(mode.rawValue)…" }
+                DispatchQueue.main.async { self.task = "Обработка · \(title)…" }
                 let bytes = try job.process(rgb, width: source.w, height: source.h, jobs: n,
-                                            threshold: mode == .binary ? t : nil, median: mode == .median, session: session, paper: mode == .clean)
+                                            threshold: t, median: steps == nil && mode == .median,
+                                            session: session, paper: steps == nil && mode == .clean, pipeline: steps)
                 return try source.grayscale(bytes)
             }
             DispatchQueue.main.async {
@@ -519,12 +569,13 @@ final class Workspace: ObservableObject {
                 self.request = nil
                 do {
                     try job.check()
-                    guard let i = self.activeIndex else { return }
+                    guard self.activeID == id, let i = self.activeIndex else { return }
                     self.tabs[i].output = try result.get()
+                    self.tabs[i].outputNote = summary
                     self.tabs[i].outputSaved = false
                     self.showingBed = false
                     self.display = .compare
-                    self.note = mode.rawValue + (mode == .binary ? " · порог \(t)" : "") + " · FASM"
+                    self.note = summary
                 } catch { self.report(error) }
             }
         }

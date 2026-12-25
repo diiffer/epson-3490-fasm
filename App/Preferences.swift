@@ -32,9 +32,10 @@ struct Preferences: View {
                 Picker("Разрешение", selection: $model.dpi) {
                     ForEach(scanner.dpi, id: \.self) { Text("\($0) dpi").tag($0) }
                 }
+                Toggle("Цепочка фильтров", isOn: $model.chainMode)
                 Picker("Фильтр", selection: $model.filter) {
                     ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
+                }.disabled(model.chainMode)
                 Stepper("Процессы FASM · \(model.jobs)", value: $model.jobs, in: 1...8)
             }.padding(16).frame(maxWidth: .infinity).graphitePanel()
         }.padding(20).frame(width: 460).background(Graphite.base)
