@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 1 · Диагностика Epson
 
-[План разработки](PLAN.md) · Этап 1. Диагностика на Mac и сборка для Linux AMD64.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-2)
+
+Проверяем, видит ли macOS планшетный сканер, и готовим среду Linux AMD64 для FASM.
+
+**Как проверить**
+
+Запусти `./run_fasm.sh make test`. Для проверки ассемблера подключать Epson не нужно.
 
 ## FASM
 
