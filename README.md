@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 6 · Поиск границ листа
 
-[План разработки](PLAN.md) · Этап 5. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-color) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-deskew)
+
+FASM оценивает фон по углам и ищет отличающиеся от него строки и столбцы. Редактор показывает предложенную рамку.
+
+**Как проверить**
+
+Нажми «Границы» и проверь поля перед обрезкой. На белом планшете рамка может захватить только текст.
 
 ## Сборка приложения на Mac
 
