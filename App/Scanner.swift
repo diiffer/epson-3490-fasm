@@ -41,12 +41,14 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     @Published var panelError: String?
     let presses = PassthroughSubject<EpsonButton, Never>()
     private var panelTimer: Timer?
+    private var restoreRetries = 0
     private var lastPress = Date.distantPast
 
     var switching: Bool { panel == .opening || panel == .closing }
 
     func listen(_ enabled: Bool) {
         guard let s = device, connected, !active, !switching, enabled != (panel == .ready) else { return }
+        restoreRetries = enabled && resumeButtons ? 2 : 0
         resumeButtons = false
         panel = enabled ? .opening : .closing
         panelTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
@@ -61,6 +63,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     private func stopListening(_ reason: String? = nil) {
         panelTimer?.invalidate()
         panelTimer = nil
+        restoreRetries = 0
         panel = .off
         panelError = reason
     }
@@ -208,6 +211,18 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
             return
         }
         if !active {
+            // Epson иногда отклоняет первое открытие даже после подтверждения
+            // закрытия. Повторяем только завершившийся отказом запрос.
+            if error != nil, panel == .opening, restoreRetries > 0, !d.hasOpenSession,
+               let timer = panelTimer {
+                restoreRetries -= 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak d] in
+                    guard let self, let d, self.device === d, self.panelTimer === timer,
+                          self.connected, self.panel == .opening else { return }
+                    self.openSession(d)
+                }
+                return
+            }
             if let error { stopListening(error.localizedDescription) }
             else if panel == .off { closeSession(d) }
             return
@@ -220,6 +235,8 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     func deviceDidBecomeReady(_ d: ICDevice) {
         guard d === device, connected else { return }
         if panel == .opening {
+            guard d.hasOpenSession else { return }
+            restoreRetries = 0
             panelTimer?.invalidate()
             panelTimer = nil
             panel = .ready
@@ -375,7 +392,12 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
                 resumeButtons = false
                 panelError = error.localizedDescription
             }
-            restoreConnection(d)
+            // После подтверждения закрытия Epson ещё может быть занят.
+            // Пауза ограничивает частоту запросов, не заменяя didCloseSession.
+            guard resumeButtons else { restoreConnection(d); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak d] in
+                if let d { self?.restoreConnection(d) }
+            }
             return
         }
         stopListening(error?.localizedDescription)

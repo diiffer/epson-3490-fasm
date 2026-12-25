@@ -19,6 +19,10 @@ private final class EpsonStub: ICScannerDevice {
     func closed(_ scanner: Scanner) {
         opened = false
         scanner.device(self, didCloseSessionWithError: nil)
+        let until = Date().addingTimeInterval(2)
+        while !scanner.connected && Date() < until {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
     }
 }
 
@@ -99,5 +103,27 @@ struct WakeFlow {
         second.closed(scanner)
         precondition(cancellations == 1 && scanner.connected && !scanner.active && second.opens == 2)
         print("Capture interrupted by sleep OK")
+
+        scanner.listen(true)
+        second.ready(scanner)
+        scanner.suspend()
+        scanner.wake()
+        scanner.attach(second)
+        second.closed(scanner)
+        let before = second.opens
+        scanner.device(second, didOpenSessionWithError: Failure("Занят"))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        precondition(second.opens == before + 1)
+        second.ready(scanner)
+        precondition(scanner.panel == .ready)
+        scanner.suspend()
+        scanner.wake()
+        scanner.attach(second)
+        second.closed(scanner)
+        scanner.device(second, didOpenSessionWithError: Failure("Занят"))
+        scanner.suspend()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        precondition(second.opens == before + 2 && !scanner.connected)
+        print("Transient open failure and retry cancellation OK")
     }
 }
