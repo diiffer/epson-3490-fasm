@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 11 · Рабочая область PDF
 
-[План разработки](PLAN.md) · Этап 11. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-10-workspace) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-12-pipeline)
+
+Отдельная вкладка объединяет импорт, перестановку, чередование, обрезку, извлечение и разделение страниц.
+
+**Как проверить**
+
+Открой два тестовых документа через ⌘2 и ⌘O, перетащи страницу и экспортируй выбранный диапазон.
 
 ## Сборка приложения на Mac
 
