@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 5 · Цветокоррекция
 
-[План разработки](PLAN.md) · Этап 5. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-ui) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-bounds)
+
+Яркость, контраст, насыщенность и теплота подбираются на уменьшенной копии. При подтверждении правки применяются в полном разрешении.
+
+**Как проверить**
+
+Открой «Цвет» через ⌘L, измени теплоту и сравни с вариантом до коррекции.
 
 ## Сборка приложения на Mac
 
