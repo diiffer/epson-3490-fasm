@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 5 · Правки снимка
 
-[План разработки](PLAN.md) · Этап 5. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-5) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-pdf)
+
+Добавлены рамка обрезки, поворот на 90°, масштабирование и отмена. Настройки сканирования сохраняются между запусками.
+
+**Как проверить**
+
+Обрежь снимок, поверни и нажми ⌘Z. Должна остаться только обрезка.
 
 ## Сборка приложения на Mac
 
