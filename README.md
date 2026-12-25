@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 8 · Кнопки на корпусе Epson
 
-[План разработки](PLAN.md) · Этап 8. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-7-interface) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-9-security)
+
+Start, PDF, Copy и E-mail связаны с действиями приложения. Крестик на вкладке закрывает снимок.
+
+**Как проверить**
+
+Закрой тестовый снимок и проверь, что оригинал остался на диске. Для кнопок освободи сканер в других приложениях.
 
 ## Сборка приложения на Mac
 
