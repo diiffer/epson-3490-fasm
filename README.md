@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 10 · Вкладки и настройки
 
-[План разработки](PLAN.md) · Этап 10. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-9-security) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-11-pdf)
+
+Каждая вкладка хранит собственные правки и историю. В общих настройках задаются папка сохранения, разрешение и параметры FASM.
+
+**Как проверить**
+
+Открой два изображения, поверни одно и переключись между ними. Проверь отмену в первой вкладке.
 
 ## Сборка приложения на Mac
 
