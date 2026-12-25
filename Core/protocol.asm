@@ -13,7 +13,7 @@ section '.bss' writable
     rows rd 1
     length_bytes rd 1
     map_size rq 1
-    result rd 4
+    result rd 8
     reply_ptr rq 1
 
 section '.text' executable
@@ -26,6 +26,8 @@ handle_request:
     jne .invalid
     cmp byte [version], 2
     jne .invalid
+    cmp byte [operation], BATCH
+    je .mode
     cmp byte [operation], PIPELINE
     je .mode
     cmp byte [operation], 2
@@ -34,6 +36,10 @@ handle_request:
     jne .invalid
 .mode:
     mov dword [level], -1
+    cmp byte [operation], BATCH
+    je .size
+    cmp byte [operation], PAGE_INFO
+    je .size
     cmp byte [operation], 11
     je .size
     cmp byte [operation], 10
@@ -86,17 +92,34 @@ handle_request:
     cmp [length_bytes], r14d
     jne .invalid
 
+    cmp byte [operation], BATCH
+    je .steps
     cmp byte [operation], PIPELINE
     jne .allocate
+.steps:
     mov esi, steps
     mov edx, STEP_COUNT
     call receive_all
     jc .done
+    cmp byte [operation], BATCH
+    jne .check
+    cmp byte [steps], 0
+    jne .check
+    cmp word [steps + 1], 0
+    jne .invalid
+    cmp byte [param], 0
+    jne .invalid
+    jmp .allocate
+.check:
     call check_steps
     jc .invalid
 .allocate:
     ; Один mmap для RGB и Gray8
     lea rsi, [r13 + r14]
+    cmp byte [operation], BATCH
+    jne .map
+    add rsi, Q_BYTES
+.map:
     mov [map_size], rsi
     mov eax, 9
     xor edi, edi
@@ -110,6 +133,8 @@ handle_request:
     mov [pixels], rax
     lea rsi, [rax + r14]
     mov [gray], rsi
+    lea rax, [rsi + r13]
+    mov [queue_ptr], rax
     mov eax, 30000
     call set_timeout
     mov rsi, [pixels]
@@ -121,6 +146,12 @@ handle_request:
     call run_workers
     cmp byte [cancelled], 0
     jne .failed
+    cmp byte [operation], BATCH
+    jne .filter
+    cmp byte [steps], 0
+    je .gray
+    jmp .chain
+.filter:
     cmp byte [operation], PIPELINE
     je .chain
     cmp byte [operation], STEP_PAPER
@@ -141,7 +172,20 @@ handle_request:
     cmp byte [operation], 11
     je .deskew
     call find_bounds
-    jmp .metadata
+    cmp byte [operation], PAGE_INFO
+    jne .metadata
+    mov edi, result + 16
+    mov rsi, [gray]
+    mov edx, [cols]
+    mov ecx, [rows]
+    call find_slope
+    mov rsi, [gray]
+    mov ecx, r13d
+    call is_blank
+    mov [result + 20], eax
+    mov qword [reply_ptr], result
+    mov r13d, 24
+    jmp .reply
 .deskew:
     call find_slope
 .metadata:

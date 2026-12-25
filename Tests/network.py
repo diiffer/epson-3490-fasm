@@ -105,15 +105,15 @@ def check(w, h, op, jobs, t, fragment=False):
     assert pixels == bytes(expected)
 
 
-def pipeline(w, h, jobs, steps, threshold=135):
+def pipeline(w, h, jobs, steps, threshold=135, op=6):
     rgb = bytes((i * 43 + i // 7 * 17) % 256 for i in range(w*h*3))
     t = threshold if 2 in steps else 0
     with connect() as sock:
-        sock.sendall(request(w, h, 6, jobs, t))
+        sock.sendall(request(w, h, op, jobs, t))
         for code in bytes(steps).ljust(3, b"\0"):
             sock.sendall(bytes([code]))
         sock.sendall(rgb)
-        assert receive(sock, 24) == request(w, h, 6, min(h, jobs), 0, w*h)
+        assert receive(sock, 24) == request(w, h, op, min(h, jobs), 0, w*h)
         actual = receive(sock, w*h)
     values = [(77*r + 150*g + 29*b) // 256 for r, g, b in zip(*[iter(rgb)]*3)]
     for code in steps:
@@ -159,6 +159,23 @@ for steps, t in [([0, 0, 0], 0), ([3, 0, 5], 0), ([5, 5, 0], 0), ([2, 4, 0], 1),
         assert reply[4] == 1 and reply[-1] == 0
 check(13, 5, 1, 2, 0)
 print("All 15 filter orders, strip boundaries, tiny frames and invalid chains OK")
+
+# Высота 4225 заставляет кольцевую очередь дважды пройти через конец.
+for jobs in (1, 2, 4, 8):
+    pipeline(19, 4225, jobs, (3, 5, 2), op=7)
+for steps in [(), (2,), (5, 3), (2, 3, 5)]:
+    pipeline(13, 5, 8, steps, op=7)
+pipeline(1, 1, 8, (3,), op=7)
+for steps in [(0, 3, 0), (3, 3, 0), (7, 0, 0)]:
+    with connect() as sock:
+        sock.sendall(request(1, 1, 7) + bytes(steps))
+        assert header.unpack(receive(sock, header.size))[4] == 1
+for value, blank in [(255, 1), (235, 1), (234, 0), (0, 0)]:
+    with connect() as sock:
+        sock.sendall(request(200, 200, 12) + bytes([value]) * 120000)
+        assert receive(sock, 24) == request(200, 200, 12, size=24)
+        assert struct.unpack("<6i", receive(sock, 24))[5] == blank
+print("Shared queue wrap-around, invalid requests and blank pages OK")
 
 for packet, code in [
     (request(1, 1, magic=b"XXXX"), 1), (request(1, 1, version=1), 1),

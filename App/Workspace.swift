@@ -101,7 +101,7 @@ final class Workspace: ObservableObject {
         catch { self.error = "Не удалось обновить черновик. Сохрани PDF вручную." }
     }
 
-    private func replacePages(_ next: [SheetPage], selection: Set<UUID>, history: Bool = true) {
+    func replacePages(_ next: [SheetPage], selection: Set<UUID>, history: Bool = true) {
         let oldIndex = pageIndex ?? 0
         if history {
             pdfUndo.append(pages)
@@ -270,13 +270,20 @@ final class Workspace: ObservableObject {
 
     @Published var threshold = 128.0 { didSet { defaults.set(threshold, forKey: "threshold") } }
     @Published var jobs = 4 { didSet { defaults.set(jobs, forKey: "jobs") } }
+    @Published var batch = [BatchItem]()
+    @Published var batchOptions = BatchOptions()
+    @Published var showBatch = false
+    @Published var batchPaused = false
+    @Published var batchStopping = false
+    @Published var series = false
+    var batchID = UUID()
     @Published var note = "Готово к работе"
     @Published var error: String?
     @Published var task: String?
     @Published var request: ScanRequest?
     @Published var lastFile: URL?
-    private let queue = DispatchQueue(label: "scanline.processing", qos: .userInitiated)
-    private let backend = Backend(binary: Bundle.main.resourceURL!.appendingPathComponent("server"))
+    let queue = DispatchQueue(label: "scanline.processing", qos: .userInitiated)
+    let backend = Backend(binary: Bundle.main.resourceURL!.appendingPathComponent("server"))
     static let defaultFolder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Scanline", isDirectory: true)
     var visible: Frame? { showingBed ? overview : display == .filtered ? output : source }
@@ -487,7 +494,10 @@ final class Workspace: ObservableObject {
                     self.showingBed = true
                     self.zoom = 1
                     self.note = "Выдели нужную область мышью"
-                case .file(let url): self.load([url], button: button)
+                case .file(let url):
+                    if self.series && (button == nil || button == .start) {
+                        self.enqueue(files: [url])
+                    } else { self.load([url], button: button) }
                 }
             } catch { self.report(error) }
         }
@@ -680,6 +690,7 @@ final class Workspace: ObservableObject {
     }
 
     func suspend() {
+        if batchActive { batchPaused = true }
         request?.cancel()
         backend.interrupt()
         queue.async { self.backend.stop() }
@@ -687,6 +698,7 @@ final class Workspace: ObservableObject {
 
     func shutdown() {
         backend.interrupt()
+        if batchActive { cancelBatch() }
         request?.cancel()
         queue.sync { self.backend.stop(); self.draft.clean() }
     }

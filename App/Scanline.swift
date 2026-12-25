@@ -35,10 +35,12 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let documents = workspace?.tabs.filter(\.dirty).count ?? 0
         let pdf = workspace?.pdfChanged == true
-        guard pdf || documents > 0 else { return .terminateNow }
+        let running = workspace?.batchActive == true
+        guard pdf || documents > 0 || running else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Есть несохранённые изменения"
         alert.informativeText = (documents > 0 ? "Вкладок с правками: \(documents). " : "")
+            + (running ? "Очередь будет остановлена. " : "")
             + (pdf ? "Черновик PDF будет удалён. " : "") + "Исходные снимки останутся."
         alert.addButton(withTitle: "Вернуться")
         alert.addButton(withTitle: "Выйти без сохранения")
@@ -98,7 +100,9 @@ struct Studio: View {
                   window.attachedSheet == nil else { return }
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
-            pressed = key
+            if key == .start && model.series {
+                model.capture(scanner, overviewOnly: false, button: key)
+            } else { pressed = key }
         }
         .onChange(of: scanner.panelError) { _, error in
             if let error { model.error = error }
@@ -134,6 +138,9 @@ struct Studio: View {
                     }
                     PreviewCanvas(model: model, scanner: scanner).disabled(busy)
                 }.graphitePanel()
+                if model.showBatch {
+                    BatchPanel(model: model, scanner: scanner).frame(height: 194)
+                }
                 footer.graphitePanel()
             }
         }
@@ -212,7 +219,7 @@ struct Studio: View {
                     Label("Обзор планшета", systemImage: "viewfinder").frame(maxWidth: .infinity)
                 }.buttonStyle(PanelButton())
                 Button { model.capture(scanner, overviewOnly: false) } label: {
-                    Label("Сканировать", systemImage: "scanner").frame(maxWidth: .infinity)
+                    Label(model.series ? "Сканировать в серию" : "Сканировать", systemImage: "scanner").frame(maxWidth: .infinity)
                 }.buttonStyle(PanelButton(primary: true)).keyboardShortcut("r").disabled(large)
             }.disabled(!scanner.connected || busy)
             Divider().padding(.vertical, compact ? 6 : 16)
@@ -242,10 +249,12 @@ struct Studio: View {
     @ViewBuilder private var primaryAction: some View {
         if busy {
             Button(role: .cancel) {
-                if scanner.active { scanner.cancel() } else { model.request?.cancel() }
+                if scanner.active { scanner.cancel() }
+                else if model.batchActive { model.cancelBatch() }
+                else { model.request?.cancel() }
             } label: {
                 Label("Отменить", systemImage: "xmark.circle").frame(maxWidth: .infinity)
-            }.disabled(!scanner.active && model.request == nil).keyboardShortcut(.cancelAction).controlSize(.large)
+            }.disabled(!scanner.active && model.request == nil && !model.batchActive).keyboardShortcut(.cancelAction).controlSize(.large)
         } else {
             Button(action: model.process) {
                 Label(model.chainMode ? "Применить цепочку" : "Обработать", systemImage: "wand.and.stars").frame(maxWidth: .infinity)
@@ -287,6 +296,11 @@ struct Studio: View {
 
     var footer: some View {
         HStack(spacing: 10) {
+            Button { model.showBatch.toggle() } label: {
+                Label("Очередь", systemImage: "list.bullet.rectangle")
+                    .foregroundStyle(model.showBatch || model.series ? accent : Graphite.label)
+            }.keyboardShortcut("j").help("Показать или скрыть очередь (⌘J)")
+            Divider().frame(height: 15)
             if busy {
                 if scanner.active && scanner.progress > 0 {
                     ProgressView(value: scanner.progress).frame(width: 95)

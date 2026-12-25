@@ -65,6 +65,7 @@ final class ScanRequest {
     enum Analysis: UInt8 {
         case bounds = 10
         case deskew = 11
+        case page = 12
     }
 
     private let lock = NSLock()
@@ -86,7 +87,8 @@ final class ScanRequest {
 
     func process(_ rgb: Data, width w: Int, height h: Int, jobs: UInt8,
                  threshold: UInt8?, median: Bool, session: ScanSession,
-                 analysis: Analysis? = nil, paper: Bool = false, pipeline: [FilterStep]? = nil) throws -> Data {
+                 analysis: Analysis? = nil, paper: Bool = false, pipeline: [FilterStep]? = nil,
+                 batch: Bool = false) throws -> Data {
         guard w > 0, h > 0, w <= limit / 3 / h, rgb.count == w*h*3,
               (1...8).contains(jobs) else { throw Failure("Недопустимый размер кадра или число процессов") }
         guard session.token.count == 32, analysis == nil || max(w, h) <= 1600 else {
@@ -95,13 +97,14 @@ final class ScanRequest {
         try check()
         let operation: UInt8
         if let pipeline {
-            guard analysis == nil, !paper, !median, (1...3).contains(pipeline.count),
+            guard analysis == nil, !paper, !median, pipeline.count <= 3,
+                  batch || !pipeline.isEmpty,
                   Set(pipeline).count == pipeline.count, pipeline.contains(.binary) == (threshold != nil) else {
                 throw Failure("Проверь порядок фильтров и порог бинаризации")
             }
-            operation = 6
+            operation = batch ? 7 : 6
         } else {
-            guard [threshold != nil, median, analysis != nil, paper].filter({ $0 }).count <= 1 else {
+            guard !batch, [threshold != nil, median, analysis != nil, paper].filter({ $0 }).count <= 1 else {
                 throw Failure("Для нескольких фильтров выбери цепочку")
             }
             operation = analysis?.rawValue ?? (paper ? 5 : median ? 3 : threshold == nil ? 1 : 2)
@@ -147,7 +150,7 @@ final class ScanRequest {
         }
         guard response[7] == 0 else { throw Failure("Ошибка сервиса, код \(response[7])") }
         let length = response.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt32.self) }
-        let count = analysis == nil ? w*h : 16
+        let count = analysis == nil ? w*h : (analysis == .page ? 24 : 16)
         guard length.littleEndian == count, response[6] == min(Int(jobs), h) else {
             throw Failure("Неверные параметры результата")
         }

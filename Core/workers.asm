@@ -47,6 +47,12 @@ run_workers:
     jae .start
     mov [workers], rax
 .start:
+if defined SERVER
+    cmp byte [operation], BATCH
+    jne .ready
+    call queue_init
+.ready:
+end if
     xor r12d, r12d          ; число запущенных процессов
 .fork:
     cmp byte [cancelled], 0
@@ -138,6 +144,11 @@ end if
 .child:
 if defined SERVER
     call clear_token
+    cmp byte [operation], BATCH
+    jne .single
+    call batch_worker
+    jmp .exit
+.single:
 end if
     mov rax, r12
     call .boundary
@@ -148,6 +159,7 @@ end if
     mov rsi, rax
     sub rsp, 8
     call process_pixels
+.exit:
     movzx edi, byte [cancelled]
     mov eax, 60
     syscall
