@@ -130,12 +130,16 @@ struct TabKeys: NSViewRepresentable {
         let view = KeyView()
         view.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
             guard let window = view?.window, window.isKeyWindow, NSApp.modalWindow == nil,
-                  window.attachedSheet == nil, !model.tabs.isEmpty else { return event }
+                  window.attachedSheet == nil, !model.tabs.isEmpty || model.showPages else { return event }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let close = flags == .command && (event.charactersIgnoringModifiers == "w" || event.charactersIgnoringModifiers == "ц")
             let cycle = event.keyCode == 48 && (flags == .control || flags == [.control, .shift])
             guard close || cycle else { return event }
             guard !scanner.active, !scanner.switching, model.task == nil, !model.cropping else { return nil }
+            if model.showPages {
+                if !event.isARepeat { model.showPages = false }
+                return nil
+            }
             if close, let id = model.activeID {
                 if model.showingBed { model.select(id) }
                 else if !event.isARepeat { model.requestClose(id) }

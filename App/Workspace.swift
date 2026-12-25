@@ -50,14 +50,152 @@ enum Display: String, CaseIterable {
 
 final class Workspace: ObservableObject {
     private(set) var draft = PDFDraft()
-    @Published var pages = [SheetPage]()
-    @Published var pdfChanged = false {
-        didSet {
-            do { try draft.checkpoint(pages, changed: pdfChanged) }
-            catch { self.error = "Не удалось обновить черновик. Сохрани PDF вручную." }
+    @Published private(set) var pages = [SheetPage]()
+    @Published private(set) var pdfChanged = false
+    @Published var showPages = false
+    @Published var selectedPages = Set<UUID>()
+    @Published var focusedPage: UUID?
+    @Published var pdfNote = "Готово к работе"
+    @Published private(set) var pdfUndo = [[SheetPage]]()
+    @Published private(set) var pdfRedo = [[SheetPage]]()
+    private var savedOrder = [UUID]()
+    var selected: [SheetPage] { pages.filter { selectedPages.contains($0.id) } }
+    var pageIndex: Int? { pages.firstIndex { $0.id == focusedPage } }
+
+    func choose(_ id: UUID, extend: Bool = false, range: Bool = false) {
+        guard let i = pages.firstIndex(where: { $0.id == id }) else { return }
+        if range, let start = pageIndex {
+            selectedPages = Set(pages[min(start,i)...max(start,i)].map(\.id))
+        } else if extend {
+            if selectedPages.contains(id), selectedPages.count > 1 {
+                selectedPages.remove(id)
+                if focusedPage == id { focusedPage = selected.first?.id }
+                return
+            }
+            selectedPages.insert(id)
+        } else { selectedPages = [id] }
+        focusedPage = id
+    }
+
+    private func checkpoint() {
+        pdfChanged = !pages.isEmpty && pages.map(\.id) != savedOrder
+        do { try draft.checkpoint(pages, changed: pdfChanged, retaining: (pdfUndo + pdfRedo).flatMap { $0 }) }
+        catch { self.error = "Не удалось обновить черновик. Сохрани PDF вручную." }
+    }
+
+    private func replacePages(_ next: [SheetPage], selection: Set<UUID>, history: Bool = true) {
+        let oldIndex = pageIndex ?? 0
+        if history {
+            pdfUndo.append(pages)
+            if pdfUndo.count > 20 { pdfUndo.removeFirst() }
+            pdfRedo.removeAll()
+        }
+        pages = next
+        selectedPages = selection.intersection(next.map(\.id))
+        if selectedPages.isEmpty, !next.isEmpty { selectedPages = [next[min(oldIndex, next.count-1)].id] }
+        if focusedPage.map(selectedPages.contains) != true { focusedPage = selected.first?.id }
+        pdfNote = "Страниц в документе · \(next.count)"
+        checkpoint()
+    }
+
+    func undoPDF(redo: Bool = false) {
+        guard task == nil else { return }
+        if redo, let next = pdfRedo.popLast() {
+            pdfUndo.append(pages)
+            replacePages(next, selection: selectedPages, history: false)
+        } else if !redo, let previous = pdfUndo.popLast() {
+            pdfRedo.append(pages)
+            replacePages(previous, selection: selectedPages, history: false)
         }
     }
-    @Published var showPages = false
+
+    func clearPDF() {
+        guard task == nil else { return }
+        pdfUndo = []
+        pdfRedo = []
+        savedOrder = []
+        replacePages([], selection: [], history: false)
+    }
+
+    func deletePages() {
+        guard task == nil, !selected.isEmpty else { return }
+        replacePages(pages.filter { !selectedPages.contains($0.id) }, selection: [])
+    }
+
+    func movePages(_ id: UUID, to target: UUID) {
+        guard task == nil, let from = pages.firstIndex(where: { $0.id == id }),
+              let to = pages.firstIndex(where: { $0.id == target }), from != to else { return }
+        let ids = selectedPages.contains(id) ? selectedPages : [id]
+        guard !ids.contains(target) else { return }
+        var rest = pages.filter { !ids.contains($0.id) }
+        guard let i = rest.firstIndex(where: { $0.id == target }) else { return }
+        rest.insert(contentsOf: pages.filter { ids.contains($0.id) }, at: i + (from < to ? 1 : 0))
+        replacePages(rest, selection: ids)
+    }
+
+    private func pdfWork<T>(_ title: String, _ work: @escaping () throws -> T, done: @escaping (T) -> Void) {
+        guard task == nil else { return }
+        task = title
+        queue.async {
+            let result = Result { try autoreleasepool(invoking: work) }
+            DispatchQueue.main.async {
+                self.task = nil
+                do { done(try result.get()) } catch { self.report(error) }
+            }
+        }
+    }
+
+    func editPages(turns: Int = 0, crop: CGRect? = nil, duplicate: Bool = false) {
+        let ids = selectedPages, before = pages
+        guard !ids.isEmpty else { return }
+        pdfWork("Обновление страниц…") {
+            var next = [SheetPage](), changed = Set<UUID>()
+            for page in before {
+                if !ids.contains(page.id) { next.append(page); continue }
+                if duplicate { next.append(page) }
+                let new = try autoreleasepool { try page.edited(turns: turns, crop: crop) }
+                next.append(new)
+                changed.insert(new.id)
+            }
+            return (next, changed)
+        } done: { self.replacePages($0.0, selection: $0.1) }
+    }
+
+    func importPages(_ urls: [URL], alternating: Bool = false, reverse: Bool = false) {
+        guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return }
+        let draft = draft
+        pdfWork("Открытие страниц…") { try draft.load(urls) } done: { added in
+            let next = alternating ? PDFTools.interleave(self.pages, added, reverse: reverse) : self.pages + added
+            self.replacePages(next, selection: Set(added.prefix(1).map(\.id)))
+        }
+    }
+
+    func openPDF(alternating: Bool = false, reverse: Bool = false) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf, .png, .jpeg, .tiff, .heic]
+        panel.allowsMultipleSelection = true
+        panel.prompt = alternating ? "Чередовать" : "Добавить"
+        if panel.runModal() == .OK { importPages(panel.urls, alternating: alternating, reverse: reverse) }
+    }
+
+    func exportParts(mode: PDFSplit? = nil, value: String = "", format: String = "pdf") {
+        let snapshot = mode == nil ? selected : pages
+        guard !snapshot.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.title = "Новая папка для экспорта"
+        panel.nameFieldStringValue = mode == nil ? "Страницы" : "Части документа"
+        panel.directoryURL = folder
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        pdfWork("Экспорт страниц…") {
+            let groups = try mode.map { try PDFTools.split(snapshot, mode: $0, value: value) } ?? snapshot.map { [$0] }
+            try PDFTools.batch(groups, at: url, format: format)
+            return groups.count
+        } done: { count in
+            self.pdfNote = "Сохранено файлов · \(count)"
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    }
+
     @Published private(set) var tabs = [ScanTab]()
     @Published private(set) var activeID: UUID?
     private var activeIndex: Int? { tabs.firstIndex { $0.id == activeID } }
@@ -168,7 +306,7 @@ final class Workspace: ObservableObject {
 
     func open() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic]
+        panel.allowedContentTypes = [.pdf, .png, .jpeg, .tiff, .heic]
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK { load(panel.urls) }
@@ -232,6 +370,11 @@ final class Workspace: ObservableObject {
 
     func load(_ urls: [URL], button: EpsonButton? = nil) {
         guard !urls.isEmpty, task == nil, !cropping else { return }
+        if urls.contains(where: { $0.pathExtension.lowercased() == "pdf" }) {
+            showPages = true
+            importPages(urls)
+            return
+        }
         var known = Set(tabs.map(\.url))
         let files = urls.map { $0.standardizedFileURL }
         let pending = files.filter { known.insert($0).inserted }
@@ -395,33 +538,31 @@ final class Workspace: ObservableObject {
             DispatchQueue.main.async {
                 self.task = nil
                 do {
-                    self.pages.append(try item.get())
-                    self.pdfChanged = true
+                    let page = try item.get()
+                    self.replacePages(self.pages + [page], selection: [page.id])
                     self.note = "Добавлена страница №\(self.pages.count)"
                 } catch { self.report(error) }
             }
         }
     }
 
-    func savePDF() {
+    func savePDF(extract: Bool = false, compress: Bool = false) {
+        let snapshot = extract ? selected : pages
+        guard !snapshot.isEmpty else { return }
         let panel = NSSavePanel()
         panel.directoryURL = folder
         panel.allowedContentTypes = [.pdf]
-        panel.nameFieldStringValue = "Документ.pdf"
+        panel.nameFieldStringValue = extract ? "Выбранные страницы.pdf" : "Документ.pdf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let snapshot = pages
-        task = "Экспорт PDF…"
-        queue.async {
-            let result = Result { try PDFDraft.export(snapshot, to: url) }
-            DispatchQueue.main.async {
-                self.task = nil
-                do {
-                    try result.get()
-                    self.pdfChanged = false
-                    self.lastFile = url
-                    self.note = "PDF сохранён · страниц: \(snapshot.count)"
-                } catch { self.report(error) }
+        pdfWork("Экспорт PDF…") {
+            try PDFDraft.export(snapshot, to: url, compress: compress)
+        } done: { _ in
+            if !extract {
+                self.savedOrder = snapshot.map(\.id)
+                self.checkpoint()
             }
+            self.lastFile = url
+            self.pdfNote = "Сохранено · " + url.lastPathComponent
         }
     }
 
@@ -477,8 +618,7 @@ final class Workspace: ObservableObject {
                     return
                 }
                 draft = saved
-                pages = restored
-                pdfChanged = true
+                replacePages(restored, selection: [restored[0].id], history: false)
                 note = "Восстановлено страниц: \(pages.count) из \(expected)"
                 showPages = true
                 return

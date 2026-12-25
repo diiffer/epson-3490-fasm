@@ -81,18 +81,11 @@ struct Studio: View {
     @State private var pressed: EpsonButton?
     var busy: Bool { scanner.active || scanner.switching || model.task != nil }
     var body: some View {
-        HStack(spacing: 6) {
-            sidebar.disabled(model.cropping).frame(width: 276)
-            VStack(spacing: 6) {
-                VStack(spacing: 0) {
-                    toolbar.disabled(model.cropping)
-                    if model.source != nil && !model.showingBed {
-                        Divider()
-                        EditingBar(model: model).disabled(busy)
-                    }
-                    PreviewCanvas(model: model, scanner: scanner).disabled(busy)
-                }.graphitePanel()
-                footer.graphitePanel()
+        Group {
+            if model.showPages {
+                PagesView(model: model)
+            } else {
+                scannerWorkspace
             }
         }
         .padding(6).background(Graphite.base)
@@ -118,12 +111,31 @@ struct Studio: View {
                       model.capture(scanner, overviewOnly: false, button: key)
                   }, secondaryButton: .cancel(Text("Отмена")))
         }
-        .sheet(isPresented: $model.showPages) { PagesView(model: model) }
         .alert("Scanline", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("Закрыть") { model.error = nil }
         } message: { Text(model.error ?? "") }
         .onChange(of: scanner.dpi) { _, list in
             if !list.contains(model.dpi), let first = list.first { model.dpi = first }
+        }
+    }
+
+    private var scannerWorkspace: some View {
+        HStack(spacing: 6) {
+            VStack(spacing: 6) {
+                WorkspaceTabs(model: model).disabled(busy || model.cropping)
+                sidebar.disabled(model.cropping)
+            }.frame(width: 276)
+            VStack(spacing: 6) {
+                VStack(spacing: 0) {
+                    toolbar.disabled(model.cropping)
+                    if model.source != nil && !model.showingBed {
+                        Divider()
+                        EditingBar(model: model).disabled(busy)
+                    }
+                    PreviewCanvas(model: model, scanner: scanner).disabled(busy)
+                }.graphitePanel()
+                footer.graphitePanel()
+            }
         }
     }
 
@@ -145,7 +157,7 @@ struct Studio: View {
                 }
                 primaryAction.padding(.horizontal, 16).padding(.vertical, 14)
             }.graphitePanel()
-            documentBox.padding(15).graphitePanel()
+            documentBox.padding(10).graphitePanel()
         }
     }
 
@@ -253,24 +265,9 @@ struct Studio: View {
     }
 
     private var documentBox: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button { model.showPages = true } label: {
-                HStack {
-                    Image(systemName: "doc.on.doc.fill").font(.title2).foregroundStyle(Graphite.cyan)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Документ PDF").fontWeight(.semibold)
-                        Text("Страниц: \(model.pages.count)" + (model.pdfChanged ? " · Черновик" : ""))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let page = model.pages.last {
-                        Image(decorative: page.thumbnail, scale: 1).resizable().scaledToFit().frame(width: 30, height: 34)
-                    }
-                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+        HStack {
             Button(action: model.addPage) {
-                Label("В PDF", systemImage: "doc.badge.plus").frame(maxWidth: .infinity)
+                Label(model.pages.isEmpty ? "В PDF" : "В PDF · \(model.pages.count)", systemImage: "doc.badge.plus").frame(maxWidth: .infinity)
             }.buttonStyle(PanelButton()).disabled(model.source == nil || model.showingBed).keyboardShortcut("d")
         }.disabled(busy)
     }
