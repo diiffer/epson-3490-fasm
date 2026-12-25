@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 12 · Цепочки фильтров
 
-[План разработки](PLAN.md) · Этап 12. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-11-pdf) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-13-batch)
+
+За один запрос сервер получает кадр и порядок фильтров. Результат каждого прохода становится входом следующего.
+
+**Как проверить**
+
+Выбери «Цепочка» → «Документ», затем отключи медиану и сравни тонкие линии.
 
 ## Сборка приложения на Mac
 
