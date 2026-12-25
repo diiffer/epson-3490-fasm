@@ -1,6 +1,12 @@
-# Epson 3490 Photo · курсовая по системному программированию
+# Scanline · Этап 6 · Удаление фона бумаги
 
-[План разработки](PLAN.md) · Этап 6. Scanline — приложение на SwiftUI для Epson Perfection 3490 Photo.
+[Обзор Scanline](https://github.com/diiffer/epson-3490-fasm/tree/main) · [План](PLAN.md) · [Предыдущая ветка](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-deskew) · [Дальше →](https://github.com/diiffer/epson-3490-fasm/tree/stage-7-interface)
+
+Фильтр на FASM оценивает локальную яркость бумаги и осветляет неравномерный фон. Полосы обрабатываются параллельно.
+
+**Как проверить**
+
+Примени «Удалить фон» к листу с тенью и проверь, сохранились ли тонкие штрихи.
 
 ## Сборка приложения на Mac
 
