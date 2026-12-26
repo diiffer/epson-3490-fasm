@@ -139,14 +139,14 @@ def check_histogram(w, h, rgb):
     n = sum(bins)
     dark = sum(bins[:cut])
     light = n - dark
-    mean = sum(i * count for i, count in enumerate(bins)) / n
+    mean = Fraction(sum(i * count for i, count in enumerate(bins)), n)
     variance = sum((i - mean)**2 * count for i, count in enumerate(bins)) / n
     choice = 0
     if min(dark, light) > n // 1000 and variance >= 9:
-        paper = sum(i * bins[i] for i in range(cut, 256)) / light
-        ink = sum(i * bins[i] for i in range(cut)) / dark
+        paper = Fraction(sum(i * bins[i] for i in range(cut, 256)), light)
+        ink = Fraction(sum(i * bins[i] for i in range(cut)), dark)
         between = dark * light * (paper - ink)**2 / n**2
-        choice = 14 if between >= 0.9 * variance else 16 if paper > 175 and dark * 3 < n else 15
+        choice = 14 if between >= Fraction(9, 10) * variance else 16 if paper > 175 and dark * 3 < n else 15
     with connect() as sock:
         sock.sendall(request(w, h, 13) + rgb)
         assert receive(sock, 24) == request(w, h, 13, min(h, 4), size=1032)
@@ -273,6 +273,13 @@ check_histogram(2, 1, bytes([20])*3 + bytes([230])*3)
 check_histogram(20, 50, bytes([50])*300 + bytes([170])*1350 + bytes([240])*1350)
 check_histogram(3, 1, bytes([30])*3 + bytes([90])*3 + bytes([150])*3)
 check_histogram(32, 8, bytes(range(256))*3)
+# Равные оценки Оцу, дисперсия ровно 9 и доля межклассовой дисперсии ровно 90%.
+tie = bytes(3*24906) + bytes([60])*(3*23127) + bytes([130])*(3*14232)
+check_histogram(105, 593, tie)
+pipeline(105, 593, 4, (14,), rgb=tie)
+check_histogram(513, 1542, bytes([237])*(3*395523) + bytes([243])*(3*395523))
+check_histogram(3, 3, bytes(12) + bytes([23])*3 + bytes([46])*12)
+check_histogram(1600, 1600, bytes(3*1024000) + bytes([127])*(3*512000) + bytes([254])*(3*1024000))
 for code in range(14, 23):
     pipeline(23, 19, 8, (code,))
 for jobs in (1, 4):

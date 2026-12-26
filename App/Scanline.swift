@@ -313,7 +313,13 @@ struct Studio: View {
                         Image(systemName: "folder")
                     }.buttonStyle(.plain).help("Показать в Finder")
                 }
-                Text(model.showingBed ? "Выдели область на планшете" : model.note).lineLimit(1).truncationMode(.middle)
+                if model.resultOutdated {
+                    Label("Показан прошлый результат", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(accent).lineLimit(1)
+                        .help("В PNG и PDF попадёт показанный результат. Нажми Enter, чтобы применить новые настройки.")
+                } else {
+                    Text(model.showingBed ? "Выдели область на планшете" : model.note).lineLimit(1).truncationMode(.middle)
+                }
             }
             Spacer()
             if let frame = model.visible {

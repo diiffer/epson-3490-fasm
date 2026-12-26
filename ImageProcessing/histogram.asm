@@ -9,8 +9,28 @@ STEP_OTSU = 14
 STEP_CONTRAST = 15
 STEP_SAUVOLA = 16
 
-section '.rodata'
-    separation dq 0.9
+BEST_DELTA = 0
+BEST_WEIGHT = 8
+DARK_COUNT = 16
+DARK_SUM = 24
+LOW_PART = 32
+MID_PART = 40
+HIGH_PART = 48
+BYTES = 56
+
+; rdx:rax:rsi = delta² * weight. Для 128 МиБ RGB нужны до 163 бит.
+macro score_product delta, weight {
+    mov rax, delta
+    mul rax
+    mov rbx, rdx
+    mul weight
+    mov rsi, rax
+    mov rbp, rdx
+    mov rax, rbx
+    mul weight
+    add rax, rbp
+    adc rdx, 0
+}
 
 section '.text' executable
 
@@ -22,6 +42,8 @@ build_histogram:
     xor eax, eax
     rep stosd
     mov dword [r8 + OTSU], 128
+    test rdx, rdx
+    jz .empty
     xor r9d, r9d            ; сумма яркостей всего кадра
     xor ecx, ecx
 .count:
@@ -32,13 +54,22 @@ build_histogram:
     cmp rcx, rdx
     jb .count
 
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    sub rsp, BYTES
+    mov r12, rdx            ; N — число пикселей
+    mov qword [rsp + BEST_DELTA], 0
+    mov qword [rsp + BEST_WEIGHT], 1
+    mov qword [rsp + DARK_COUNT], 0
+
     ; Перебираем границу между тёмным и светлым классами.
     xor ecx, ecx
     xor r10d, r10d          ; n — размер тёмного класса
     xor r11d, r11d          ; s — сумма его яркостей
     xor edi, edi            ; сумма квадратов яркостей
-    xorpd xmm2, xmm2
-    xorps xmm3, xmm3
 .split:
     mov eax, [r8 + rcx*4]
     test eax, eax
@@ -48,27 +79,32 @@ build_histogram:
     add r11, rax
     imul rax, rcx
     add rdi, rax
-    cmp r10, rdx
+    cmp r10, r12
     je .suggest
 
-    ; Максимизируем (S*n - s*N)^2 / (n*(N-n)). Квадрат не помещается в int64.
-    mov rax, r9
-    imul rax, r10
-    mov rsi, r11
-    imul rsi, rdx
-    sub rax, rsi
-    cvtsi2sd xmm0, rax
-    mulsd xmm0, xmm0
-    mov rax, rdx
-    sub rax, r10
-    imul rax, r10
-    cvtsi2sd xmm1, rax
-    divsd xmm0, xmm1
-    comisd xmm0, xmm2
-    jbe .next
-    movsd xmm2, xmm0
-    movq xmm3, r10          ; число тёмных пикселей при лучшем разбиении
-    movq xmm4, r11          ; сумма их яркостей
+    ; Сравниваем дроби (S*n - s*N)² / (n*(N-n)) крест-накрест.
+    mov r13, r9
+    imul r13, r10
+    mov rax, r11
+    imul rax, r12
+    sub r13, rax
+    mov r14, r12
+    sub r14, r10
+    imul r14, r10
+    score_product r13, qword [rsp + BEST_WEIGHT]
+    mov [rsp + LOW_PART], rsi
+    mov [rsp + MID_PART], rax
+    mov [rsp + HIGH_PART], rdx
+    score_product [rsp + BEST_DELTA], r14
+    sub rsi, [rsp + LOW_PART]
+    sbb rax, [rsp + MID_PART]
+    sbb rdx, [rsp + HIGH_PART]
+    jnc .next               ; при равенстве оставляем первый порог
+
+    mov [rsp + BEST_DELTA], r13
+    mov [rsp + BEST_WEIGHT], r14
+    mov [rsp + DARK_COUNT], r10
+    mov [rsp + DARK_SUM], r11
     lea eax, [rcx + 1]      ; threshold делает белыми значения >= порога
     mov [r8 + OTSU], eax
 .next:
@@ -79,47 +115,68 @@ build_histogram:
 .suggest:
     ; Не применяем автоулучшение при доле одного класса до 0,1%.
     xor eax, eax
-    movq rcx, xmm3
+    mov rcx, [rsp + DARK_COUNT]
     imul rsi, rcx, 1000
-    cmp rsi, rdx
+    cmp rsi, r12
     jbe .done
-    mov r8, rdx
+    mov r8, r12
     sub r8, rcx
     imul rsi, r8, 1000
-    cmp rsi, rdx
+    cmp rsi, r12
     jbe .done
 
-    ; Дисперсия, умноженная на N², должна быть не меньше 9*N².
-    cvtsi2sd xmm0, rdi
-    cvtsi2sd xmm1, rdx
-    mulsd xmm0, xmm1
-    cvtsi2sd xmm5, r9
-    mulsd xmm5, xmm5
-    subsd xmm0, xmm5
-    imul rsi, rdx, 3
-    cvtsi2sd xmm1, rsi
-    mulsd xmm1, xmm1
-    comisd xmm0, xmm1
+    ; r11:r10 = N*сумма квадратов - S² = N²*дисперсия.
+    mov rax, rdi
+    mul r12
+    mov r10, rax
+    mov r11, rdx
+    mov rax, r9
+    mul rax
+    sub r10, rax
+    sbb r11, rdx
+    imul rsi, r12, 3
+    imul rsi, rsi
+    xor eax, eax
+    test r11, r11
+    jnz .separation
+    cmp r10, rsi
     jb .done
 
-    ; Если разбиение объясняет 90% разброса, достаточно одного порога.
+    ; Доля межклассовой дисперсии >= 90%: 10*delta² >= 9*weight*N²*дисперсия.
+.separation:
+    imul rsi, [rsp + BEST_WEIGHT], 9
+    mov rax, r10
+    mul rsi
+    mov r10, rax
+    imul r11, rsi
+    add r11, rdx
+    mov rax, [rsp + BEST_DELTA]
+    imul rsi, rax, 10
+    mul rsi
+    sub rax, r10
+    sbb rdx, r11
     mov eax, STEP_OTSU
-    mulsd xmm0, [separation]
-    comisd xmm2, xmm0
     jae .done
 
     ; Мало тёмных точек на светлой бумаге — берём локальный порог.
     mov eax, STEP_CONTRAST
     imul rcx, 3
-    cmp rcx, rdx
+    cmp rcx, r12
     jae .done
-    movq rsi, xmm4
-    sub r9, rsi
+    sub r9, [rsp + DARK_SUM]
     imul r8, 175
     cmp r9, r8
     jbe .done
     mov eax, STEP_SAUVOLA
 .done:
+    add rsp, BYTES
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+.empty:
     ret
 
 ; rdi — таблица замены, rsi — непустая гистограмма

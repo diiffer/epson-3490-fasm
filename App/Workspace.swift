@@ -121,6 +121,7 @@ final class Workspace: ObservableObject {
     @Published var pdfNote = "Готово к работе"
     @Published private(set) var pdfUndo = [[SheetPage]]()
     @Published private(set) var pdfRedo = [[SheetPage]]()
+    var canClearPDF: Bool { !pages.isEmpty || !pdfUndo.isEmpty || !pdfRedo.isEmpty }
     private var savedOrder = [UUID]()
     var selected: [SheetPage] { pages.filter { selectedPages.contains($0.id) } }
     var pageIndex: Int? { pages.firstIndex { $0.id == focusedPage } }
@@ -299,6 +300,11 @@ final class Workspace: ObservableObject {
         chainMode ? chain : FilterStep.allCases.filter { $0.filter == filter }
     }
     var usesThreshold: Bool { chainMode ? chain.contains(.binary) : filter == .binary }
+    var selectedThreshold: UInt8? { usesThreshold ? UInt8(threshold) : nil }
+    var resultOutdated: Bool {
+        guard !showingBed, let tab = active, tab.display != .original, tab.output != nil else { return false }
+        return tab.outputSteps != selectedSteps || tab.outputThreshold != selectedThreshold
+    }
 
     func setChain(_ steps: [FilterStep]) {
         guard !steps.isEmpty, steps.count <= FilterStep.maxCount, Set(steps).count == steps.count else { return }
@@ -631,7 +637,7 @@ final class Workspace: ObservableObject {
         task = "Подготовка RGB…"
         let mode = filter, n = UInt8(jobs)
         let steps = selectedSteps
-        let t = usesThreshold ? UInt8(threshold) : nil
+        let t = selectedThreshold
         let title = chainMode ? steps.map(\.shortName).joined(separator: " → ") : mode.rawValue
         let summary = title + (t.map { " · порог \($0)" } ?? "") + " · FASM"
         queue.async {
@@ -653,7 +659,10 @@ final class Workspace: ObservableObject {
                     guard self.activeID == id, let i = self.activeIndex else { return }
                     self.tabs[i].output = try result.get()
                     self.tabs[i].outputNote = summary
+                    self.tabs[i].outputSteps = steps
+                    self.tabs[i].outputThreshold = t
                     self.tabs[i].outputSaved = false
+                    if self.fraction == 0 || self.fraction == 1 { self.fraction = 0.5 }
                     self.showingBed = false
                     self.display = .compare
                     self.note = summary
@@ -699,35 +708,38 @@ final class Workspace: ObservableObject {
     }
 
     func save() {
-        guard let frame = display == .original ? source : output else { return }
+        guard task == nil, !showingBed, let tab = active else { return }
         let panel = NSSavePanel()
-        guard let tab = active else { return }
-        let filtered = display != .original
         panel.directoryURL = folder
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = tab.url.deletingPathExtension().lastPathComponent
             + (display == .original ? (edits == Edits() ? "-original.png" : "-edit.png") : "-result.png")
-        if panel.runModal() == .OK, let url = panel.url {
-            guard !FileManager.default.fileExists(atPath: url.path) else {
-                error = "Файл уже существует. Выбери другое имя, чтобы сохранить обе версии."
-                return
-            }
-            task = "Экспорт PNG…"
-            queue.async {
-                let result = Result { try frame.save(url) }
-                DispatchQueue.main.async {
-                    self.task = nil
-                    do {
-                        try result.get()
-                        if let i = self.tabs.firstIndex(where: { $0.id == tab.id }) {
-                            self.tabs[i].lastFile = url
-                            self.tabs[i].savedEdits = tab.edits
-                            if filtered { self.tabs[i].outputSaved = true }
-                        }
-                        self.lastFile = url
-                        self.note = "PNG сохранён"
-                    } catch { self.report(error) }
-                }
+        if panel.runModal() == .OK, let url = panel.url, activeID == tab.id { savePNG(to: url) }
+    }
+
+    func savePNG(to url: URL) {
+        guard task == nil, !showingBed, let tab = active else { return }
+        let filtered = tab.display != .original
+        guard let frame = filtered ? tab.output : tab.source else { return }
+        guard !FileManager.default.fileExists(atPath: url.path) else {
+            error = "Файл уже существует. Выбери другое имя, чтобы сохранить обе версии."
+            return
+        }
+        task = "Экспорт PNG…"
+        queue.async {
+            let result = Result { try frame.save(url) }
+            DispatchQueue.main.async {
+                self.task = nil
+                do {
+                    try result.get()
+                    if let i = self.tabs.firstIndex(where: { $0.id == tab.id }) {
+                        self.tabs[i].lastFile = url
+                        if filtered { self.tabs[i].outputSaved = true }
+                        else { self.tabs[i].savedEdits = tab.edits }
+                    }
+                    self.lastFile = url
+                    self.note = "PNG сохранён"
+                } catch { self.report(error) }
             }
         }
     }
@@ -743,15 +755,13 @@ final class Workspace: ObservableObject {
             alert.addButton(withTitle: "Удалить черновик").hasDestructiveAction = true
             switch alert.runModal() {
             case .alertFirstButtonReturn:
-                let expected = saved.order.count
-                let restored = saved.restore()
-                guard !restored.isEmpty else {
-                    error = "Не удалось прочитать страницы. Черновик оставлен на диске."
+                guard let restored = try? saved.restore(), !restored.isEmpty else {
+                    error = "Не удалось прочитать все страницы. Черновик оставлен на диске."
                     return
                 }
                 draft = saved
                 replacePages(restored, selection: [restored[0].id], history: false)
-                note = "Восстановлено страниц: \(pages.count) из \(expected)"
+                pdfNote = "Восстановлено страниц · \(pages.count)"
                 showPages = true
                 return
             case .alertThirdButtonReturn: saved.clean()

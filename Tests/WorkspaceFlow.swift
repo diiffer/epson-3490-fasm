@@ -60,10 +60,30 @@ struct WorkspaceFlow {
         wait()
         precondition(model.source?.w == 100 && model.active?.dirty == true)
         if CommandLine.arguments.contains("--fasm") {
+            model.fraction = 1
             model.process()
             wait()
             precondition(model.output?.w == 100 && model.display == .compare)
+            precondition(model.fraction == 0.5 && !model.resultOutdated)
             precondition(model.active?.outputNote?.contains("147") == true)
+            model.threshold = 148
+            precondition(model.resultOutdated)
+            model.threshold = 147
+            precondition(!model.resultOutdated)
+            let resultURL = folder.appendingPathComponent("result.png")
+            model.savePNG(to: resultURL)
+            wait()
+            precondition(model.active?.outputSaved == true && model.active?.dirty == true)
+            model.display = .original
+            model.savePNG(to: resultURL)
+            wait(expectError: true)
+            precondition(model.active?.dirty == true)
+            model.error = nil
+            model.savePNG(to: folder.appendingPathComponent("edit.png"))
+            wait()
+            precondition(model.active?.dirty == false)
+            model.display = .compare
+            print("Independent PNG exports and overwrite guard OK")
             model.autoEnhance()
             wait()
             precondition(model.active?.brightness?.bins.reduce(0, +) == 8000 && model.active?.brightness?.otsu == 128)
@@ -71,24 +91,40 @@ struct WorkspaceFlow {
             model.chainMode = false
             model.select(ids[1])
             precondition(model.output == nil && model.display == .original)
+            model.fraction = 0
             model.process()
             wait()
+            precondition(model.fraction == 0.5)
             precondition(model.active?.outputNote?.contains("Удалить фон") == true)
             precondition(model.active?.brightness == nil)
+            model.fraction = 0.3
             model.autoEnhance()
             wait()
             precondition(model.filter == .otsu && model.display == .compare && !model.usesThreshold)
+            precondition(model.fraction == 0.3 && !model.resultOutdated)
             precondition(model.active?.brightness?.bins.reduce(0, +) == 12000 && model.active?.brightness?.otsu == 1)
             precondition(model.active?.outputNote?.contains("Оцу") == true)
+            model.filter = .invert
+            model.analyze(.histogram)
+            wait()
+            precondition(model.resultOutdated)
+            model.display = .original
+            precondition(!model.resultOutdated)
+            model.display = .filtered
+            precondition(model.resultOutdated)
+            model.filter = .otsu
+            precondition(!model.resultOutdated)
             model.chainMode = true
             model.setChain([.contrast, .sharpen, .otsu])
+            precondition(model.resultOutdated)
             model.process()
             wait()
+            precondition(!model.resultOutdated)
             precondition(model.active?.outputNote?.contains("Контраст → Резкость → Оцу") == true)
             precondition(Workspace(defaults: defaults).chain == [.contrast, .sharpen, .otsu])
             print("Histogram, auto selection, comparison and enhanced chain OK")
             model.select(ids[0])
-            precondition(model.note.contains("147"))
+            precondition(model.note.contains("147") && model.resultOutdated)
             precondition(model.output?.w == 100 && model.display == .compare)
         }
         model.zoom = 2
@@ -170,6 +206,12 @@ struct WorkspaceFlow {
         precondition(model.pages[1].size.width == oldSize.height / 2 && model.pdfRedo.isEmpty)
         model.clearPDF()
         precondition(!model.pdfChanged && model.pages.isEmpty && model.pdfUndo.isEmpty)
+        model.addPage()
+        wait()
+        model.undoPDF()
+        precondition(model.pages.isEmpty && model.pdfUndo.isEmpty && model.canClearPDF)
+        model.clearPDF()
+        precondition(!model.canClearPDF && model.pdfRedo.isEmpty)
         print("Workspace and PDF history OK")
     }
 }

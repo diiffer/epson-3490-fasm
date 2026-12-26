@@ -28,6 +28,8 @@ struct ScanTab: Identifiable {
     var brightness: Brightness?
     var output: Frame?
     var outputNote: String?
+    var outputSteps = [FilterStep]()
+    var outputThreshold: UInt8?
     var display = Display.original
     var zoom: CGFloat = 1
     var fraction: CGFloat = 0.5
@@ -64,6 +66,9 @@ struct ScanTab: Identifiable {
         edits = value
         output = nil
         outputNote = nil
+        outputSteps = []
+        outputThreshold = nil
+        outputSaved = false
         display = .original
         zoom = 1
     }
