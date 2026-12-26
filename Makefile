@@ -42,7 +42,7 @@ build/binary.pgm: build/scan build/test.ppm
 	./build/scan build/test.ppm $@.tmp 128 && mv $@.tmp $@
 
 clean:
-	rm -f build/blank.o build/server-idle build/server-idle.o build/bounds.o build/deskew.o build/background.o build/median-ref build/server build/server.o build/server-pause
+	rm -f build/histogram.o build/local.o build/blank.o build/server-idle build/server-idle.o build/bounds.o build/deskew.o build/background.o build/median-ref build/server build/server.o build/server-pause
 	rm -f build/scan-pause build/pause.o build/chain-pause build/chain-pause.o
 	rm -f build/gray.pgm.tmp build/binary.pgm.tmp
 	rm -f build/main.o build/grayscale.o build/threshold.o build/median.o build/scan build/reference build/gray.pgm build/binary.pgm
@@ -67,7 +67,7 @@ build/scan-pause: build/main.o build/pause.o build/threshold.o build/median.o
 	ld -z noexecstack $^ -o $@
 
 SERVER_SRC = Core/server.asm Core/batch.asm Core/pipeline.asm Core/protocol.asm Core/session.asm Core/relay.asm Core/workers.asm
-SERVER_LIBS = build/blank.o build/bounds.o build/deskew.o build/background.o
+SERVER_LIBS = build/histogram.o build/local.o build/blank.o build/bounds.o build/deskew.o build/background.o
 build/server-idle.o: $(SERVER_SRC) | build
 	fasm -d TEST_IDLE=1 $< $@
 

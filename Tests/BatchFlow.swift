@@ -82,15 +82,21 @@ struct BatchFlow {
         idle()
         precondition(model.batch.map(\.status) == [.done, .blank, .failed, .done])
         precondition(model.pages.count == 2)
+        model.editPages(turns: 1)
+        idle()
         try fm.removeItem(at: bad)
         _ = try fixture(3)
         model.retryBatch()
+        idle()
+        let crop = CGRect(x: 0.125, y: 0.125, width: 0.75, height: 0.75)
+        model.editPages(crop: crop)
         idle()
         model.retryBatch(model.batch[1].id)
         idle()
         let widths = try model.pages.map { try $0.read().w }
         precondition(widths == [201,202,203,210])
-        print("Natural order, pause, blank detection, retry and PDF order OK")
+        precondition(model.pages[2].record.crop == crop && model.pages[3].record.turns == 1)
+        print("Natural order, pause, blank detection and PDF retry after rotate/crop OK")
         model.clearBatch()
         model.enqueue(files: [a,c])
         model.cancelBatch()
@@ -110,11 +116,13 @@ struct BatchFlow {
         idle()
         model.edit { $0.rotate(right: true) }
         idle()
+        model.setChain([.gaussian, .contrast, .sauvola])
         model.batchOptions.png = true
         model.batchOptions.bounds = true
         model.batchOptions.deskew = true
         model.enqueue(tabs: [model.tabs[0], model.tabs[2]])
         idle()
+        precondition(model.batch.allSatisfy { $0.steps == [.gaussian, .contrast, .sauvola] && $0.threshold == nil })
         let outputs = try model.batch.map { try Frame.load($0.destination!) }
         precondition(outputs[0].w < 201 && outputs[1].w > outputs[0].w && model.pages.count == 6)
         precondition(model.batch[1].destination?.lastPathComponent == "Page-0002.png")

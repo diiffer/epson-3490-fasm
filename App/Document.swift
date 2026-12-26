@@ -260,38 +260,44 @@ final class PDFDraft {
             guard UUID(uuidString: url.lastPathComponent) != nil else { return nil }
             let draft = PDFDraft(folder: url)
             guard (try? draft.acquire()) != nil else { return nil }
-            if let data = try? Data(contentsOf: draft.index),
-               let records = try? JSONDecoder().decode([PageRecord].self, from: data) {
+            let data: Data
+            do { data = try Data(contentsOf: draft.index) }
+            catch CocoaError.fileReadNoSuchFile { data = Data() }
+            catch { return nil }
+            if let records = try? JSONDecoder().decode([PageRecord].self, from: data) {
+                // Только корректный пустой индекс разрешает очистить папку.
+                if records.isEmpty {
+                    draft.clean()
+                    return nil
+                }
                 draft.records = records
-            } else if let data = try? Data(contentsOf: draft.index),
-                      let ids = try? JSONDecoder().decode([UUID].self, from: data) {
+            } else if let ids = try? JSONDecoder().decode([UUID].self, from: data) {
                 draft.records = ids.map { PageRecord(id: $0, source: $0) }
             } else {
-                // При повреждении индекса пробуем прочитать уцелевшие исходники.
-                let names = try? fm.contentsOfDirectory(atPath: url.path)
-                guard let names else { return nil }
+                // При повреждении индекса нельзя пропускать недоступные исходники.
+                guard let names = try? fm.contentsOfDirectory(atPath: url.path) else { return nil }
                 for name in names.sorted() {
+                    guard name.hasSuffix(".png") || name.hasSuffix(".pdf"),
+                          let id = UUID(uuidString: String(name.dropLast(4))) else { continue }
                     let file = url.appendingPathComponent(name)
-                    guard let id = UUID(uuidString: String(name.dropLast(4))),
-                          let attrs = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
-                          attrs.isRegularFile == true, attrs.isSymbolicLink != true else { continue }
-                    if name.hasSuffix(".png") { draft.records.append(PageRecord(id: id, source: id)) }
-                    if name.hasSuffix(".pdf"), let pdf = CGPDFDocument(url.appendingPathComponent(name) as CFURL) {
+                    guard let attrs = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                          attrs.isRegularFile == true, attrs.isSymbolicLink != true else { return nil }
+                    if name.hasSuffix(".png") {
+                        draft.records.append(PageRecord(id: id, source: id))
+                    } else {
+                        guard let pdf = CGPDFDocument(file as CFURL), pdf.numberOfPages > 0 else { return nil }
                         for i in 0..<pdf.numberOfPages { draft.records.append(PageRecord(source: id, number: i+1)) }
                     }
                 }
-            }
-            if draft.order.isEmpty {
-                draft.clean()
-                return nil
+                guard !draft.records.isEmpty else { return nil }
             }
             return draft
         }
     }
 
-    func restore() -> [SheetPage] {
-        records.compactMap { record in
-            autoreleasepool { try? SheetPage(record, folder: folder) }
+    func restore() throws -> [SheetPage] {
+        try records.map { record in
+            try autoreleasepool { try SheetPage(record, folder: folder) }
         }
     }
 

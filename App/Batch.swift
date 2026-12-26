@@ -30,7 +30,7 @@ struct BatchItem: Identifiable {
     var options: BatchOptions
     var status = Status.waiting
     var detail = ""
-    var pageID: UUID?
+    var pageSource: UUID?
     var elapsed: TimeInterval = 0
 
     var canRetry: Bool { status == .failed || status == .blank || status == .cancelled }
@@ -130,16 +130,14 @@ extension Workspace {
     func enqueue(files: [URL] = [], tabs chosen: [ScanTab] = []) {
         let running = batchActive
         guard task == nil || running, !batchStopping, !cropping, !files.isEmpty || !chosen.isEmpty else { return }
-        let steps: [FilterStep]
-        if chainMode { steps = chain }
-        else { steps = FilterStep.allCases.filter { $0.filter == filter } }
+        let steps = selectedSteps
         let input = files.map { ($0, nil as ScanTab?) } + chosen.map { ($0.url, Optional($0)) }
         for (url, tab) in input {
             let number = batch.count + 1
             let name = String(format: "Page-%04d.png", number)
             let dest = batchOptions.png ? folder.appendingPathComponent("Batch-" + batchID.uuidString).appendingPathComponent(name) : nil
             batch.append(BatchItem(number: number, url: url, tabID: tab?.id, edits: tab?.edits,
-                                   steps: steps, threshold: usesThreshold ? UInt8(threshold) : nil,
+                                   steps: steps, threshold: selectedThreshold,
                                    jobs: UInt8(jobs), destination: dest, options: batchOptions))
         }
         showBatch = true
@@ -223,13 +221,13 @@ extension Workspace {
                         self.lastFile = url
                         self.batch[i].status = .done
                     case .page(let page):
-                        // При повторе вставляем пропущенный лист перед следующим готовым.
+                        // При обрезке и повороте меняется id страницы, но не её исходник.
                         var next = self.pages
-                        let later = Set(self.batch.dropFirst(i+1).compactMap(\.pageID))
-                        let index = next.firstIndex { later.contains($0.id) } ?? next.count
+                        let later = Set(self.batch.dropFirst(i+1).compactMap(\.pageSource))
+                        let index = next.firstIndex { later.contains($0.record.source) } ?? next.count
                         next.insert(page, at: index)
                         self.replacePages(next, selection: [page.id])
-                        self.batch[i].pageID = page.id
+                        self.batch[i].pageSource = page.record.source
                         self.batch[i].status = .done
                     }
                 } catch {

@@ -1,5 +1,8 @@
 format elf64
 public _start
+extrn build_histogram
+extrn build_contrast
+extrn local_filter
 extrn is_blank
 extrn find_slope
 extrn clean_paper

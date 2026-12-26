@@ -38,6 +38,8 @@ handle_request:
     mov dword [level], -1
     cmp byte [operation], BATCH
     je .size
+    cmp byte [operation], HISTOGRAM
+    je .size
     cmp byte [operation], PAGE_INFO
     je .size
     cmp byte [operation], 11
@@ -166,6 +168,16 @@ handle_request:
     mov [reply_ptr], rsi
     cmp byte [operation], 10
     jb .reply
+    cmp byte [operation], HISTOGRAM
+    jne .geometry
+    mov edi, stats
+    mov rdx, r13
+    call build_histogram
+    mov [suggestion], eax
+    mov qword [reply_ptr], stats
+    mov r13d, STATS_SIZE
+    jmp .reply
+.geometry:
     mov edi, result
     mov edx, [cols]
     mov ecx, [rows]

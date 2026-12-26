@@ -13,6 +13,17 @@ enum FilterStep: UInt8, CaseIterable {
     case median = 3
     case clean = 5
     case binary = 2
+    case otsu = 14
+    case contrast = 15
+    case sauvola = 16
+    case sharpen = 17
+    case gaussian = 18
+    case sobel = 19
+    case thicken = 20
+    case thin = 21
+    case invert = 22
+
+    static let maxCount = 3
 }
 
 struct ScanSession {
@@ -66,6 +77,15 @@ final class ScanRequest {
         case bounds = 10
         case deskew = 11
         case page = 12
+        case histogram = 13
+
+        var replySize: Int {
+            switch self {
+            case .bounds, .deskew: return 16
+            case .page: return 24
+            case .histogram: return 258 * 4
+            }
+        }
     }
 
     private let lock = NSLock()
@@ -97,7 +117,7 @@ final class ScanRequest {
         try check()
         let operation: UInt8
         if let pipeline {
-            guard analysis == nil, !paper, !median, pipeline.count <= 3,
+            guard analysis == nil, !paper, !median, pipeline.count <= FilterStep.maxCount,
                   batch || !pipeline.isEmpty,
                   Set(pipeline).count == pipeline.count, pipeline.contains(.binary) == (threshold != nil) else {
                 throw Failure("Проверь порядок фильтров и порог бинаризации")
@@ -117,7 +137,7 @@ final class ScanRequest {
         }
         if let pipeline {
             request.append(contentsOf: pipeline.map(\.rawValue))
-            request.append(contentsOf: repeatElement(UInt8(0), count: 3 - pipeline.count))
+            request.append(contentsOf: repeatElement(UInt8(0), count: FilterStep.maxCount - pipeline.count))
         }
         let (fd, relay) = try session.connect()
         lock.lock()
@@ -150,7 +170,7 @@ final class ScanRequest {
         }
         guard response[7] == 0 else { throw Failure("Ошибка сервиса, код \(response[7])") }
         let length = response.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt32.self) }
-        let count = analysis == nil ? w*h : (analysis == .page ? 24 : 16)
+        let count = analysis?.replySize ?? w*h
         guard length.littleEndian == count, response[6] == min(Int(jobs), h) else {
             throw Failure("Неверные параметры результата")
         }

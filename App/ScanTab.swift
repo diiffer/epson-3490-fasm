@@ -1,13 +1,35 @@
 import Foundation
 
+struct Brightness {
+    let bins: [Int]
+    let otsu: Int
+    let suggestion: FilterStep?
+
+    init(_ values: [Int], pixels: Int) throws {
+        guard values.count == 258, values.prefix(256).allSatisfy({ $0 >= 0 }),
+              values.prefix(256).reduce(0, +) == pixels, (1...255).contains(values[256]),
+              let code = UInt8(exactly: values[257]) else { throw Failure("Некорректная гистограмма") }
+        bins = Array(values.prefix(256))
+        otsu = values[256]
+        let step = FilterStep(rawValue: code)
+        guard code == 0 || step == .otsu || step == .contrast || step == .sauvola else {
+            throw Failure("Неизвестный режим автоулучшения")
+        }
+        suggestion = step
+    }
+}
+
 struct ScanTab: Identifiable {
     let id = UUID()
     var url: URL
     var lastFile: URL
     let original: Frame
     var source: Frame
+    var brightness: Brightness?
     var output: Frame?
     var outputNote: String?
+    var outputSteps = [FilterStep]()
+    var outputThreshold: UInt8?
     var display = Display.original
     var zoom: CGFloat = 1
     var fraction: CGFloat = 0.5
@@ -40,9 +62,13 @@ struct ScanTab: Identifiable {
             history.append(edits)
         }
         source = frame
+        brightness = nil
         edits = value
         output = nil
         outputNote = nil
+        outputSteps = []
+        outputThreshold = nil
+        outputSaved = false
         display = .original
         zoom = 1
     }

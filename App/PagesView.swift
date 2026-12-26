@@ -99,7 +99,7 @@ struct PagesView: View {
                     Divider()
                     Button("Выбрать все") { model.selectedPages = Set(model.pages.map(\.id)) }
                         .keyboardShortcut("a").disabled(empty)
-                    Button("Новый PDF…") { clearing = true }.disabled(empty && model.pdfUndo.isEmpty)
+                    Button("Новый PDF…") { clearing = true }.disabled(!model.canClearPDF)
                 } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }.buttonStyle(.plain).padding(.horizontal, 16).frame(height: 42)
             Divider()

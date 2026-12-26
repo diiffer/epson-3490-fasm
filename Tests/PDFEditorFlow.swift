@@ -113,7 +113,7 @@ struct PDFEditorFlow {
         try draft!.checkpoint(pages + [duplicate], changed: true)
         draft = nil
         let restored = PDFDraft.recoverable(root: root).first!
-        let recovered = restored.restore()
+        let recovered = try restored.restore()
         precondition(recovered.map(\.id) == (pages + [duplicate]).map(\.id))
         precondition(recovered.map(\.size) == (pages + [duplicate]).map(\.size))
         let after = try [a,b].map { try Data(contentsOf: $0) }

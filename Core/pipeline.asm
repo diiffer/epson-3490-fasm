@@ -3,8 +3,19 @@ STEP_COUNT = 3
 STEP_BINARY = 2
 STEP_MEDIAN = 3
 STEP_PAPER = 5
+HISTOGRAM = 13
+STEP_OTSU = 14
+STEP_CONTRAST = 15
+STEP_SAUVOLA = 16
+STEP_INVERT = 22
+BINS = 256
+STATS_SIZE = (BINS + 2) * 4
 
 section '.bss' writable
+    stats rd BINS
+    otsu_level rd 1
+    suggestion rd 1
+    contrast_lut rb BINS
     steps rb STEP_COUNT
     src_buf rq 1
     dst_buf rq 1
@@ -23,7 +34,11 @@ check_steps:
     cmp eax, STEP_MEDIAN
     je .mark
     cmp eax, STEP_PAPER
-    jne .error
+    je .mark
+    cmp eax, STEP_OTSU
+    jb .error
+    cmp eax, STEP_INVERT
+    ja .error
 .mark:
     bts edx, eax
     jc .error
@@ -62,10 +77,32 @@ run_pipeline:
     mov dword [level], CHAIN
     xor r15d, r15d          ; номер шага, наследуется при fork
 .next:
+    ; Общий порог и таблицу считаем до fork по результату предыдущего шага.
+    mov al, [steps + r15]
+    cmp al, STEP_OTSU
+    je .histogram
+    cmp al, STEP_CONTRAST
+    jne .run
+.histogram:
+    mov edi, stats
+    mov rsi, [src_buf]
+    mov rdx, r13            ; число пикселей в кадре
+    call build_histogram
+    cmp byte [steps + r15], STEP_CONTRAST
+    jne .run
+    mov edi, contrast_lut
+    mov esi, stats
+    call build_contrast
+.run:
     call run_workers
     cmp byte [cancelled], 0
     jne .done
-    cmp byte [steps + r15], STEP_BINARY
+    mov al, [steps + r15]
+    cmp al, STEP_BINARY
+    je .advance
+    cmp al, STEP_OTSU
+    je .advance
+    cmp al, STEP_CONTRAST
     je .advance
     ; Соседние строки можно читать только после завершения всех полос
     mov rax, [src_buf]
@@ -85,8 +122,13 @@ run_pipeline:
 
 ; rdi — начало полосы, rsi — длина в пикселях
 process_step:
-    cmp byte [steps + r15], STEP_BINARY
+    movzx eax, byte [steps + r15]
+    cmp al, STEP_BINARY
     je .binary
+    cmp al, STEP_OTSU
+    je .otsu
+    cmp al, STEP_CONTRAST
+    je .contrast
     mov rdx, rdi
     mov rcx, rsi
     mov rdi, [dst_buf]
@@ -94,7 +136,9 @@ process_step:
     mov r8, [width]
     mov r9, [height]
     imul r9, r8
-    cmp byte [steps + r15], STEP_PAPER
+    cmp al, STEP_SAUVOLA
+    jae local_filter
+    cmp al, STEP_PAPER
     je clean_paper
 
     ; Сохраняем рамку. Медиана читает соседей из общей копии Gray8.
@@ -124,9 +168,23 @@ process_step:
     mov rcx, rax
     mov rdx, r8
     jmp median3
-.binary:
+.contrast:
     add rdi, [src_buf]
+.replace:
+    movzx eax, byte [rdi]
+    mov al, [contrast_lut + rax]
+    mov [rdi], al
+    inc rdi
+    dec rsi
+    jnz .replace
+    ret
+.otsu:
+    mov edx, [otsu_level]
+    jmp .apply
+.binary:
     movzx edx, byte [param]
+.apply:
+    add rdi, [src_buf]
     jmp threshold
 .done:
     ret

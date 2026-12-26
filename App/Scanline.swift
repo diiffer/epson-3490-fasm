@@ -229,7 +229,7 @@ struct Studio: View {
                 Text("FASM").font(.system(size: 10, weight: .bold, design: .monospaced))
                     .padding(.horizontal, 7).padding(.vertical, 3).background(.secondary.opacity(0.1), in: Capsule())
             }.padding(.bottom, compact ? 5 : 10)
-            FilterPanel(model: model).disabled(busy)
+            FilterPanel(model: model, compact: compact).disabled(busy)
             if model.usesThreshold {
                 HStack {
                     Text("Порог")
@@ -313,7 +313,13 @@ struct Studio: View {
                         Image(systemName: "folder")
                     }.buttonStyle(.plain).help("Показать в Finder")
                 }
-                Text(model.showingBed ? "Выдели область на планшете" : model.note).lineLimit(1).truncationMode(.middle)
+                if model.resultOutdated {
+                    Label("Показан прошлый результат", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(accent).lineLimit(1)
+                        .help("В PNG и PDF попадёт показанный результат. Нажми Enter, чтобы применить новые настройки.")
+                } else {
+                    Text(model.showingBed ? "Выдели область на планшете" : model.note).lineLimit(1).truncationMode(.middle)
+                }
             }
             Spacer()
             if let frame = model.visible {
