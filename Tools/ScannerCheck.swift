@@ -73,7 +73,7 @@ final class Check: NSObject, ICDeviceBrowserDelegate, ICScannerDeviceDelegate {
             s.requestOverviewScan()
             return
         }
-        guard mode == "scan" else { finish(true); return }
+        guard mode == "scan" || mode == "a4" else { finish(true); return }
         u.measurementUnit = .inches
         u.pixelDataType = .RGB
         guard u.supportedResolutions.contains(300), u.supportedBitDepths.contains(8) else {
@@ -81,10 +81,13 @@ final class Check: NSObject, ICDeviceBrowserDelegate, ICScannerDeviceDelegate {
         }
         u.bitDepth = .depth8Bits
         u.resolution = 300
-        u.scanArea = CGRect(x: 0, y: 0, width: 3, height: 3)
+        let size = mode == "a4"
+            ? CGSize(width: 210.0 / 25.4, height: 297.0 / 25.4)
+            : CGSize(width: 3, height: 3)
+        u.scanArea = CGRect(origin: .zero, size: size)
         s.transferMode = .fileBased
         s.downloadsDirectory = URL(fileURLWithPath: "scans", isDirectory: true)
-        s.documentName = "test-" + UUID().uuidString
+        s.documentName = (mode == "a4" ? "a4-" : "test-") + UUID().uuidString
         s.documentUTI = "public.tiff"
         print("Область", u.scanArea, u.resolution, "dpi")
         s.requestScan()
@@ -105,7 +108,7 @@ final class Check: NSObject, ICDeviceBrowserDelegate, ICScannerDeviceDelegate {
     }
 }
 setbuf(stdout, nil)
-if CommandLine.arguments.last == "scan" {
+if ["scan", "a4"].contains(CommandLine.arguments.last!) {
     try FileManager.default.createDirectory(atPath: "scans", withIntermediateDirectories: true)
 }
 let check = Check()

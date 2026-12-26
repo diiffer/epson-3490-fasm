@@ -1,0 +1,705 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum Filter: String, CaseIterable {
+    case clean = "Удалить фон"
+    case gray = "Оттенки серого"
+    case binary = "Чёрно-белый"
+    case median = "Медиана 3×3"
+
+    var hint: String {
+        switch self {
+        case .clean: return "Осветлить бумагу и тени · серый"
+        case .gray: return "Сохранить полутона"
+        case .binary: return "Выделить текст и линии"
+        case .median: return "Убрать точечный шум"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .clean: return "sun.max"
+        case .gray: return "circle.lefthalf.filled"
+        case .binary: return "circle.lefthalf.striped.horizontal"
+        case .median: return "square.grid.3x3"
+        }
+    }
+}
+
+extension FilterStep {
+    var filter: Filter {
+        switch self {
+        case .median: return .median
+        case .clean: return .clean
+        case .binary: return .binary
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .median: return "Медиана"
+        case .clean: return "Фон"
+        case .binary: return "Ч/б"
+        }
+    }
+}
+
+enum Paper: String, CaseIterable {
+    case a4 = "A4"
+    case photo = "10 × 15 см"
+    case full = "Весь планшет"
+    case custom = "Выделение"
+
+    func rect(bed: CGSize, selection: CGRect) -> CGRect {
+        switch self {
+        case .a4: return CGRect(x: 0, y: 0, width: 210.0/25.4, height: 297.0/25.4)
+        case .photo: return CGRect(x: 0, y: 0, width: 100.0/25.4, height: 150.0/25.4)
+        case .full: return CGRect(origin: .zero, size: bed)
+        case .custom: return selection.applying(CGAffineTransform(scaleX: bed.width, y: bed.height))
+        }
+    }
+}
+
+enum Display: String, CaseIterable {
+    case original = "Снимок"
+    case compare = "Сравнить"
+    case filtered = "Результат"
+}
+
+final class Workspace: ObservableObject {
+    private(set) var draft = PDFDraft()
+    @Published private(set) var pages = [SheetPage]()
+    @Published private(set) var pdfChanged = false
+    @Published var showPages = false
+    @Published var selectedPages = Set<UUID>()
+    @Published var focusedPage: UUID?
+    @Published var pdfNote = "Готово к работе"
+    @Published private(set) var pdfUndo = [[SheetPage]]()
+    @Published private(set) var pdfRedo = [[SheetPage]]()
+    private var savedOrder = [UUID]()
+    var selected: [SheetPage] { pages.filter { selectedPages.contains($0.id) } }
+    var pageIndex: Int? { pages.firstIndex { $0.id == focusedPage } }
+
+    func choose(_ id: UUID, extend: Bool = false, range: Bool = false) {
+        guard let i = pages.firstIndex(where: { $0.id == id }) else { return }
+        if range, let start = pageIndex {
+            selectedPages = Set(pages[min(start,i)...max(start,i)].map(\.id))
+        } else if extend {
+            if selectedPages.contains(id), selectedPages.count > 1 {
+                selectedPages.remove(id)
+                if focusedPage == id { focusedPage = selected.first?.id }
+                return
+            }
+            selectedPages.insert(id)
+        } else { selectedPages = [id] }
+        focusedPage = id
+    }
+
+    private func checkpoint() {
+        pdfChanged = !pages.isEmpty && pages.map(\.id) != savedOrder
+        do { try draft.checkpoint(pages, changed: pdfChanged, retaining: (pdfUndo + pdfRedo).flatMap { $0 }) }
+        catch { self.error = "Не удалось обновить черновик. Сохрани PDF вручную." }
+    }
+
+    func replacePages(_ next: [SheetPage], selection: Set<UUID>, history: Bool = true) {
+        let oldIndex = pageIndex ?? 0
+        if history {
+            pdfUndo.append(pages)
+            if pdfUndo.count > 20 { pdfUndo.removeFirst() }
+            pdfRedo.removeAll()
+        }
+        pages = next
+        selectedPages = selection.intersection(next.map(\.id))
+        if selectedPages.isEmpty, !next.isEmpty { selectedPages = [next[min(oldIndex, next.count-1)].id] }
+        if focusedPage.map(selectedPages.contains) != true { focusedPage = selected.first?.id }
+        pdfNote = "Страниц в документе · \(next.count)"
+        checkpoint()
+    }
+
+    func undoPDF(redo: Bool = false) {
+        guard task == nil else { return }
+        if redo, let next = pdfRedo.popLast() {
+            pdfUndo.append(pages)
+            replacePages(next, selection: selectedPages, history: false)
+        } else if !redo, let previous = pdfUndo.popLast() {
+            pdfRedo.append(pages)
+            replacePages(previous, selection: selectedPages, history: false)
+        }
+    }
+
+    func clearPDF() {
+        guard task == nil else { return }
+        pdfUndo = []
+        pdfRedo = []
+        savedOrder = []
+        replacePages([], selection: [], history: false)
+    }
+
+    func deletePages() {
+        guard task == nil, !selected.isEmpty else { return }
+        replacePages(pages.filter { !selectedPages.contains($0.id) }, selection: [])
+    }
+
+    func movePages(_ id: UUID, to target: UUID) {
+        guard task == nil, let from = pages.firstIndex(where: { $0.id == id }),
+              let to = pages.firstIndex(where: { $0.id == target }), from != to else { return }
+        let ids = selectedPages.contains(id) ? selectedPages : [id]
+        guard !ids.contains(target) else { return }
+        var rest = pages.filter { !ids.contains($0.id) }
+        guard let i = rest.firstIndex(where: { $0.id == target }) else { return }
+        rest.insert(contentsOf: pages.filter { ids.contains($0.id) }, at: i + (from < to ? 1 : 0))
+        replacePages(rest, selection: ids)
+    }
+
+    private func pdfWork<T>(_ title: String, _ work: @escaping () throws -> T, done: @escaping (T) -> Void) {
+        guard task == nil else { return }
+        task = title
+        queue.async {
+            let result = Result { try autoreleasepool(invoking: work) }
+            DispatchQueue.main.async {
+                self.task = nil
+                do { done(try result.get()) } catch { self.report(error) }
+            }
+        }
+    }
+
+    func editPages(turns: Int = 0, crop: CGRect? = nil, duplicate: Bool = false) {
+        let ids = selectedPages, before = pages
+        guard !ids.isEmpty else { return }
+        pdfWork("Обновление страниц…") {
+            var next = [SheetPage](), changed = Set<UUID>()
+            for page in before {
+                if !ids.contains(page.id) { next.append(page); continue }
+                if duplicate { next.append(page) }
+                let new = try autoreleasepool { try page.edited(turns: turns, crop: crop) }
+                next.append(new)
+                changed.insert(new.id)
+            }
+            return (next, changed)
+        } done: { self.replacePages($0.0, selection: $0.1) }
+    }
+
+    func importPages(_ urls: [URL], alternating: Bool = false, reverse: Bool = false) {
+        guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return }
+        let draft = draft
+        pdfWork("Открытие страниц…") { try draft.load(urls) } done: { added in
+            let next = alternating ? PDFTools.interleave(self.pages, added, reverse: reverse) : self.pages + added
+            self.replacePages(next, selection: Set(added.prefix(1).map(\.id)))
+        }
+    }
+
+    func openPDF(alternating: Bool = false, reverse: Bool = false) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf, .png, .jpeg, .tiff, .heic]
+        panel.allowsMultipleSelection = true
+        panel.prompt = alternating ? "Чередовать" : "Добавить"
+        if panel.runModal() == .OK { importPages(panel.urls, alternating: alternating, reverse: reverse) }
+    }
+
+    func exportParts(mode: PDFSplit? = nil, value: String = "", format: String = "pdf") {
+        let snapshot = mode == nil ? selected : pages
+        guard !snapshot.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.title = "Новая папка для экспорта"
+        panel.nameFieldStringValue = mode == nil ? "Страницы" : "Части документа"
+        panel.directoryURL = folder
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        pdfWork("Экспорт страниц…") {
+            let groups = try mode.map { try PDFTools.split(snapshot, mode: $0, value: value) } ?? snapshot.map { [$0] }
+            try PDFTools.batch(groups, at: url, format: format)
+            return groups.count
+        } done: { count in
+            self.pdfNote = "Сохранено файлов · \(count)"
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    }
+
+    @Published private(set) var tabs = [ScanTab]()
+    @Published private(set) var activeID: UUID?
+    private var activeIndex: Int? { tabs.firstIndex { $0.id == activeID } }
+    var active: ScanTab? { activeIndex.map { tabs[$0] } }
+    var original: Frame? { active?.original }
+    var edits: Edits { active?.edits ?? Edits() }
+    var source: Frame? { active?.source }
+    var output: Frame? { active?.output }
+    var fraction: CGFloat {
+        get { active?.fraction ?? 0.5 }
+        set { if let i = activeIndex { tabs[i].fraction = newValue } }
+    }
+    var display: Display {
+        get { active?.display ?? .original }
+        set { if let i = activeIndex { tabs[i].display = newValue } }
+    }
+    @Published private var bedZoom: CGFloat = 1
+    var zoom: CGFloat {
+        get { showingBed ? bedZoom : active?.zoom ?? 1 }
+        set {
+            if showingBed { bedZoom = newValue }
+            else if let i = activeIndex { tabs[i].zoom = newValue }
+        }
+    }
+    @Published var cropping = false
+    @Published var cropRect = CGRect.zero
+    @Published var overview: Frame?
+    @Published var showingBed = false
+    @Published var selection = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+    @Published var paper = Paper.a4 { didSet { defaults.set(paper.rawValue, forKey: "paper") } }
+    @Published var dpi = 300 { didSet { defaults.set(dpi, forKey: "dpi") } }
+    @Published var filter = Filter.gray { didSet { defaults.set(filter.rawValue, forKey: "filter") } }
+    @Published var chainMode = false { didSet { defaults.set(chainMode, forKey: "chainMode") } }
+    @Published private(set) var chain = FilterStep.allCases {
+        didSet { defaults.set(chain.map { Int($0.rawValue) }, forKey: "filterChain") }
+    }
+    var usesThreshold: Bool { chainMode ? chain.contains(.binary) : filter == .binary }
+
+    func setChain(_ steps: [FilterStep]) {
+        guard !steps.isEmpty, Set(steps).count == steps.count else { return }
+        chain = steps
+    }
+
+    func toggleStep(_ step: FilterStep) {
+        setChain(chain.contains(step) ? chain.filter { $0 != step } : chain + [step])
+    }
+
+    func moveStep(_ step: FilterStep, to target: FilterStep) {
+        guard let i = chain.firstIndex(of: step), let j = chain.firstIndex(of: target), i != j else { return }
+        var steps = chain
+        steps.insert(steps.remove(at: i), at: j)
+        setChain(steps)
+    }
+
+    @Published var threshold = 128.0 { didSet { defaults.set(threshold, forKey: "threshold") } }
+    @Published var jobs = 4 { didSet { defaults.set(jobs, forKey: "jobs") } }
+    @Published var batch = [BatchItem]()
+    @Published var batchOptions = BatchOptions()
+    @Published var showBatch = false
+    @Published var batchPaused = false
+    @Published var batchStopping = false
+    @Published var series = false
+    var batchID = UUID()
+    @Published var note = "Готово к работе"
+    @Published var error: String?
+    @Published var task: String?
+    @Published var request: ScanRequest?
+    @Published var lastFile: URL?
+    let queue = DispatchQueue(label: "scanline.processing", qos: .userInitiated)
+    let backend = Backend(binary: Bundle.main.resourceURL!.appendingPathComponent("server"))
+    static let defaultFolder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Scanline", isDirectory: true)
+    var visible: Frame? { showingBed ? overview : display == .filtered ? output : source }
+
+    @Published var folder: URL {
+        didSet { defaults.set(folder, forKey: "scanFolder") }
+    }
+    private let defaults: UserDefaults
+
+    init(defaults stored: UserDefaults = .standard) {
+        defaults = stored
+        folder = stored.url(forKey: "scanFolder") ?? Self.defaultFolder
+        chainMode = stored.bool(forKey: "chainMode")
+        if let codes = stored.array(forKey: "filterChain") as? [Int] {
+            let steps = codes.compactMap { UInt8(exactly: $0).flatMap(FilterStep.init(rawValue:)) }
+            if steps.count == codes.count { setChain(steps) }
+        }
+        if let f = Filter(rawValue: stored.string(forKey: "filter") ?? "") { filter = f }
+        if let p = Paper(rawValue: stored.string(forKey: "paper") ?? ""), p != .custom { paper = p }
+        let n = stored.integer(forKey: "jobs")
+        if (1...8).contains(n) { jobs = n }
+        let d = stored.integer(forKey: "dpi")
+        if [72, 150, 200, 300, 400, 600, 1200, 1600, 2400, 3200].contains(d) { dpi = d }
+        if let t = stored.object(forKey: "threshold") as? Double, (0...255).contains(t) { threshold = t }
+    }
+
+    func beginCrop() {
+        showingBed = false
+        display = .original
+        cropRect = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        cropping = true
+    }
+
+    func edit(_ change: (inout Edits) -> Void) {
+        var next = edits
+        change(&next)
+        apply(next)
+    }
+
+    enum Step { case change, undo, redo }
+
+    func undoEdit() {
+        if let last = active?.history.last { apply(last, step: .undo) }
+    }
+
+    func redoEdit() {
+        if let next = active?.future.last { apply(next, step: .redo) }
+    }
+
+    func apply(_ value: Edits, step: Step = .change) {
+        guard let original, let id = activeID, task == nil, !showingBed else { return }
+        cropping = false
+        task = "Применение правок…"
+        queue.async {
+            let result = Result { try value.apply(to: original) }
+            DispatchQueue.main.async {
+                self.task = nil
+                do {
+                    let frame = try result.get()
+                    guard let i = self.tabs.firstIndex(where: { $0.id == id }) else { return }
+                    self.tabs[i].apply(value, frame: frame, step: step)
+                    self.note = value == Edits() ? "Исходный снимок" : "Правки применены"
+                } catch { self.report(error) }
+            }
+        }
+    }
+
+    func report(_ e: Error) {
+        if e is CancellationError { note = "Отменено" }
+        else { error = e.localizedDescription; note = "Операция прервана" }
+    }
+
+    func open() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf, .png, .jpeg, .tiff, .heic]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        if panel.runModal() == .OK { load(panel.urls) }
+    }
+
+    func select(_ id: UUID) {
+        guard task == nil, !cropping, let tab = tabs.first(where: { $0.id == id }) else { return }
+        activeID = id
+        showingBed = false
+        lastFile = tab.lastFile
+        note = tab.outputNote ?? tab.title
+    }
+
+    func cycle(_ delta: Int) {
+        guard let i = activeIndex else { return }
+        select(tabs[(i + delta + tabs.count) % tabs.count].id)
+    }
+
+    func move(_ id: UUID, to target: UUID) {
+        guard task == nil, !cropping, id != target,
+              let from = tabs.firstIndex(where: { $0.id == id }),
+              let to = tabs.firstIndex(where: { $0.id == target }) else { return }
+        let tab = tabs.remove(at: from)
+        tabs.insert(tab, at: to)
+    }
+
+    func closeFile(_ id: UUID) {
+        guard task == nil, !cropping, let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let wasActive = activeID == id
+        tabs.remove(at: i)
+        guard wasActive else { return }
+        cropRect = .zero
+        if tabs.isEmpty {
+            activeID = nil
+            lastFile = nil
+            showingBed = overview != nil
+            note = "Файл закрыт"
+        } else {
+            select(tabs[min(i, tabs.count - 1)].id)
+        }
+    }
+
+    func rename(_ id: UUID, stem: String) throws {
+        guard task == nil, let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let old = tabs[i].url
+        let name = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), !name.contains(":"),
+              name.rangeOfCharacter(from: .controlCharacters) == nil else { throw Failure("Недопустимое имя файла") }
+        var url = old.deletingLastPathComponent().appendingPathComponent(name)
+        if !old.pathExtension.isEmpty { url.appendPathExtension(old.pathExtension) }
+        guard url != old else { return }
+        guard !FileManager.default.fileExists(atPath: url.path), !tabs.contains(where: { $0.url == url }) else {
+            throw Failure("Файл с таким именем уже существует")
+        }
+        try FileManager.default.moveItem(at: old, to: url)
+        tabs[i].url = url
+        if tabs[i].lastFile == old { tabs[i].lastFile = url }
+        if lastFile == old { lastFile = url }
+        note = "Файл переименован"
+    }
+
+    func load(_ urls: [URL], button: EpsonButton? = nil) {
+        guard !urls.isEmpty, task == nil, !cropping else { return }
+        if urls.contains(where: { $0.pathExtension.lowercased() == "pdf" }) {
+            showPages = true
+            importPages(urls)
+            return
+        }
+        var known = Set(tabs.map(\.url))
+        let files = urls.map { $0.standardizedFileURL }
+        let pending = files.filter { known.insert($0).inserted }
+        task = "Открытие файлов…"
+        queue.async {
+            let results = pending.map { url in
+                Result { try autoreleasepool { ScanTab(url: url, frame: try Frame.load(url)) } }
+            }
+            DispatchQueue.main.async {
+                self.task = nil
+                var failed = [String]()
+                for (url, result) in zip(pending, results) {
+                    switch result {
+                    case .success(let tab): self.tabs.append(tab)
+                    case .failure(let error): failed.append(url.lastPathComponent + " — " + error.localizedDescription)
+                    }
+                }
+                if !failed.isEmpty { self.error = failed.joined(separator: "\n") }
+                guard let tab = files.reversed().lazy.compactMap({ file in self.tabs.first { $0.url == file } }).first else {
+                    self.note = "Не удалось открыть файлы"
+                    return
+                }
+                self.select(tab.id)
+                let url = tab.url
+                switch button {
+                case .pdf: self.addPage()
+                case .copy:
+                    guard let frame = self.source else { return }
+                    let size = NSSize(width: Double(frame.w)*72/max(1, frame.dpi),
+                                      height: Double(frame.h)*72/max(1, frame.dpi))
+                    let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+                    view.image = NSImage(cgImage: frame.image, size: size)
+                    let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+                    info.horizontalPagination = .fit
+                    info.verticalPagination = .fit
+                    let printJob = NSPrintOperation(view: view, printInfo: info)
+                    printJob.showsPrintPanel = true
+                    printJob.run()
+                case .mail:
+                    guard let service = NSSharingService(named: .composeEmail),
+                          service.canPerform(withItems: [url]) else {
+                        self.error = "Нет почтовой программы. Скан сохранён в выбранной папке."
+                        return
+                    }
+                    service.perform(withItems: [url])
+                default: break
+                }
+            }
+        }
+    }
+
+    func capture(_ scanner: Scanner, overviewOnly: Bool, button: EpsonButton? = nil) {
+        let area = paper.rect(bed: scanner.bed, selection: selection)
+        do {
+            if !overviewOnly {
+                try Frame.validate(Int(ceil(area.width * CGFloat(dpi))), Int(ceil(area.height * CGFloat(dpi))))
+            }
+        } catch { report(error); return }
+        scanner.capture(area: overviewOnly ? nil : area, dpi: dpi, folder: folder) { result in
+            do {
+                switch try result.get() {
+                case .overview(let frame):
+                    self.cropping = false
+                    self.overview = frame
+                    self.showingBed = true
+                    self.zoom = 1
+                    self.note = "Выдели нужную область мышью"
+                case .file(let url):
+                    if self.series && (button == nil || button == .start) {
+                        self.enqueue(files: [url])
+                    } else { self.load([url], button: button) }
+                }
+            } catch { self.report(error) }
+        }
+    }
+
+    func analyze(_ mode: ScanRequest.Analysis) {
+        guard let source, task == nil else { return }
+        let job = ScanRequest()
+        request = job
+        task = "Анализ документа · FASM…"
+        let n = UInt8(jobs)
+        queue.async {
+            let result = Result { () throws -> ([Int], Int, Int) in
+                let frame = try Edits().apply(to: source, maxSide: 1600)
+                let rgb = try frame.rgb(job)
+                let session = try self.backend.start(job)
+                let bytes = try job.process(rgb, width: frame.w, height: frame.h, jobs: n,
+                                            threshold: nil, median: false, session: session, analysis: mode)
+                let values = bytes.withUnsafeBytes { raw in
+                    (0..<4).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: Int32.self)) }
+                }
+                return (values, frame.w, frame.h)
+            }
+            DispatchQueue.main.async {
+                self.task = nil
+                self.request = nil
+                do {
+                    try job.check()
+                    let (v, width, height) = try result.get()
+                    if mode == .deskew {
+                        guard (-90...90).contains(v[0]), v[0] != 0 else {
+                            self.note = "Уверенный наклон не найден. Снимок оставлен без изменений."
+                            return
+                        }
+                        self.edit { $0.angle += atan(Double(v[0]) / 512) }
+                        return
+                    }
+                    let w = CGFloat(width), h = CGFloat(height)
+                    guard v[0] >= 0, v[1] >= 0, v[2] <= width, v[3] <= height,
+                          v[2]-v[0] >= 8, v[3]-v[1] >= 8 else {
+                        self.note = "Границы не найдены. Выдели лист вручную."
+                        return
+                    }
+                    let box = CGRect(x: CGFloat(v[0])/w, y: CGFloat(v[1])/h,
+                                     width: CGFloat(v[2]-v[0])/w, height: CGFloat(v[3]-v[1])/h)
+                    self.beginCrop()
+                    self.zoom = 1
+                    self.cropRect = box.insetBy(dx: -0.01, dy: -0.01)
+                        .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                    self.note = "Проверь рамку перед обрезкой"
+                } catch { self.report(error) }
+            }
+        }
+    }
+
+    func process() {
+        guard let source, let id = activeID, task == nil, !showingBed, !cropping else { return }
+        let job = ScanRequest()
+        request = job
+        task = "Подготовка RGB…"
+        let mode = filter, n = UInt8(jobs)
+        let steps = chainMode ? chain : nil
+        let t = usesThreshold ? UInt8(threshold) : nil
+        let title = steps?.map(\.shortName).joined(separator: " → ") ?? mode.rawValue
+        let summary = title + (t.map { " · порог \($0)" } ?? "") + " · FASM"
+        queue.async {
+            let result = Result { () throws -> Frame in
+                let rgb = try source.rgb(job)
+                DispatchQueue.main.async { self.task = "Подключение к FASM…" }
+                let session = try self.backend.start(job)
+                DispatchQueue.main.async { self.task = "Обработка · \(title)…" }
+                let bytes = try job.process(rgb, width: source.w, height: source.h, jobs: n,
+                                            threshold: t, median: steps == nil && mode == .median,
+                                            session: session, paper: steps == nil && mode == .clean, pipeline: steps)
+                return try source.grayscale(bytes)
+            }
+            DispatchQueue.main.async {
+                self.task = nil
+                self.request = nil
+                do {
+                    try job.check()
+                    guard self.activeID == id, let i = self.activeIndex else { return }
+                    self.tabs[i].output = try result.get()
+                    self.tabs[i].outputNote = summary
+                    self.tabs[i].outputSaved = false
+                    self.showingBed = false
+                    self.display = .compare
+                    self.note = summary
+                } catch { self.report(error) }
+            }
+        }
+    }
+
+    func addPage() {
+        guard let frame = display == .original ? source : output else { return }
+        task = "Добавление страницы…"
+        queue.async {
+            let item = Result { try self.draft.snapshot(frame) }
+            DispatchQueue.main.async {
+                self.task = nil
+                do {
+                    let page = try item.get()
+                    self.replacePages(self.pages + [page], selection: [page.id])
+                    self.note = "Добавлена страница №\(self.pages.count)"
+                } catch { self.report(error) }
+            }
+        }
+    }
+
+    func savePDF(extract: Bool = false, compress: Bool = false) {
+        let snapshot = extract ? selected : pages
+        guard !snapshot.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.directoryURL = folder
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = extract ? "Выбранные страницы.pdf" : "Документ.pdf"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        pdfWork("Экспорт PDF…") {
+            try PDFDraft.export(snapshot, to: url, compress: compress)
+        } done: { _ in
+            if !extract {
+                self.savedOrder = snapshot.map(\.id)
+                self.checkpoint()
+            }
+            self.lastFile = url
+            self.pdfNote = "Сохранено · " + url.lastPathComponent
+        }
+    }
+
+    func save() {
+        guard let frame = display == .original ? source : output else { return }
+        let panel = NSSavePanel()
+        guard let tab = active else { return }
+        let filtered = display != .original
+        panel.directoryURL = folder
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = tab.url.deletingPathExtension().lastPathComponent
+            + (display == .original ? (edits == Edits() ? "-original.png" : "-edit.png") : "-result.png")
+        if panel.runModal() == .OK, let url = panel.url {
+            guard !FileManager.default.fileExists(atPath: url.path) else {
+                error = "Файл уже существует. Выбери другое имя, чтобы сохранить обе версии."
+                return
+            }
+            task = "Экспорт PNG…"
+            queue.async {
+                let result = Result { try frame.save(url) }
+                DispatchQueue.main.async {
+                    self.task = nil
+                    do {
+                        try result.get()
+                        if let i = self.tabs.firstIndex(where: { $0.id == tab.id }) {
+                            self.tabs[i].lastFile = url
+                            self.tabs[i].savedEdits = tab.edits
+                            if filtered { self.tabs[i].outputSaved = true }
+                        }
+                        self.lastFile = url
+                        self.note = "PNG сохранён"
+                    } catch { self.report(error) }
+                }
+            }
+        }
+    }
+
+    func offerRecovery() {
+        guard pages.isEmpty, task == nil else { return }
+        for saved in PDFDraft.recoverable() {
+            let alert = NSAlert()
+            alert.messageText = "Восстановить черновик PDF?"
+            alert.informativeText = "После прерванного сеанса осталось страниц: \(saved.order.count)."
+            alert.addButton(withTitle: "Восстановить")
+            alert.addButton(withTitle: "Позже")
+            alert.addButton(withTitle: "Удалить черновик").hasDestructiveAction = true
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                let expected = saved.order.count
+                let restored = saved.restore()
+                guard !restored.isEmpty else {
+                    error = "Не удалось прочитать страницы. Черновик оставлен на диске."
+                    return
+                }
+                draft = saved
+                replacePages(restored, selection: [restored[0].id], history: false)
+                note = "Восстановлено страниц: \(pages.count) из \(expected)"
+                showPages = true
+                return
+            case .alertThirdButtonReturn: saved.clean()
+            default: return
+            }
+        }
+    }
+
+    func suspend() {
+        if batchActive { batchPaused = true }
+        request?.cancel()
+        backend.interrupt()
+        queue.async { self.backend.stop() }
+    }
+
+    func shutdown() {
+        backend.interrupt()
+        if batchActive { cancelBatch() }
+        request?.cancel()
+        queue.sync { self.backend.stop(); self.draft.clean() }
+    }
+}
