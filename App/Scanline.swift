@@ -229,7 +229,7 @@ struct Studio: View {
                 Text("FASM").font(.system(size: 10, weight: .bold, design: .monospaced))
                     .padding(.horizontal, 7).padding(.vertical, 3).background(.secondary.opacity(0.1), in: Capsule())
             }.padding(.bottom, compact ? 5 : 10)
-            FilterPanel(model: model).disabled(busy)
+            FilterPanel(model: model, compact: compact).disabled(busy)
             if model.usesThreshold {
                 HStack {
                     Text("Порог")

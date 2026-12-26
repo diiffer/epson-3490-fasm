@@ -6,6 +6,15 @@ enum Filter: String, CaseIterable {
     case gray = "Оттенки серого"
     case binary = "Чёрно-белый"
     case median = "Медиана 3×3"
+    case otsu = "Порог Оцу"
+    case contrast = "Автоконтраст"
+    case sauvola = "Порог Сауволы"
+    case sharpen = "Резкость"
+    case gaussian = "Размытие Гаусса"
+    case sobel = "Контуры Собеля"
+    case thicken = "Утолщить штрихи"
+    case thin = "Истончить штрихи"
+    case invert = "Инверсия"
 
     var hint: String {
         switch self {
@@ -13,6 +22,15 @@ enum Filter: String, CaseIterable {
         case .gray: return "Сохранить полутона"
         case .binary: return "Выделить текст и линии"
         case .median: return "Убрать точечный шум"
+        case .otsu: return "Разделить фон и текст по яркости всего листа"
+        case .contrast: return "Растянуть диапазон яркости от чёрного до белого"
+        case .sauvola: return "Выделить текст на неравномерном фоне в окне 15×15"
+        case .sharpen: return "Усилить перепады яркости на границах"
+        case .gaussian: return "Сгладить мелкий шум в окне 3×3"
+        case .sobel: return "Показать светлые контуры на тёмном фоне"
+        case .thicken: return "Расширить тёмные линии на один пиксель"
+        case .thin: return "Сузить тёмные линии на один пиксель"
+        case .invert: return "Поменять местами светлые и тёмные тона"
         }
     }
 
@@ -22,6 +40,15 @@ enum Filter: String, CaseIterable {
         case .gray: return "circle.lefthalf.filled"
         case .binary: return "circle.lefthalf.striped.horizontal"
         case .median: return "square.grid.3x3"
+        case .otsu: return "circle.lefthalf.filled"
+        case .contrast: return "sun.min"
+        case .sauvola: return "text.viewfinder"
+        case .sharpen: return "triangle"
+        case .gaussian: return "drop"
+        case .sobel: return "square.dashed"
+        case .thicken: return "plus.square"
+        case .thin: return "minus.square"
+        case .invert: return "circle.righthalf.filled"
         }
     }
 }
@@ -30,6 +57,15 @@ extension FilterStep {
     var filter: Filter {
         switch self {
         case .median: return .median
+        case .otsu: return .otsu
+        case .contrast: return .contrast
+        case .sauvola: return .sauvola
+        case .sharpen: return .sharpen
+        case .gaussian: return .gaussian
+        case .sobel: return .sobel
+        case .thicken: return .thicken
+        case .thin: return .thin
+        case .invert: return .invert
         case .clean: return .clean
         case .binary: return .binary
         }
@@ -38,6 +74,15 @@ extension FilterStep {
     var shortName: String {
         switch self {
         case .median: return "Медиана"
+        case .otsu: return "Оцу"
+        case .contrast: return "Контраст"
+        case .sauvola: return "Саувола"
+        case .sharpen: return "Резкость"
+        case .gaussian: return "Гаусс"
+        case .sobel: return "Собель"
+        case .thicken: return "Толще"
+        case .thin: return "Тоньше"
+        case .invert: return "Инверсия"
         case .clean: return "Фон"
         case .binary: return "Ч/б"
         }
@@ -247,13 +292,16 @@ final class Workspace: ObservableObject {
     @Published var dpi = 300 { didSet { defaults.set(dpi, forKey: "dpi") } }
     @Published var filter = Filter.gray { didSet { defaults.set(filter.rawValue, forKey: "filter") } }
     @Published var chainMode = false { didSet { defaults.set(chainMode, forKey: "chainMode") } }
-    @Published private(set) var chain = FilterStep.allCases {
+    @Published private(set) var chain: [FilterStep] = [.median, .clean, .binary] {
         didSet { defaults.set(chain.map { Int($0.rawValue) }, forKey: "filterChain") }
+    }
+    var selectedSteps: [FilterStep] {
+        chainMode ? chain : FilterStep.allCases.filter { $0.filter == filter }
     }
     var usesThreshold: Bool { chainMode ? chain.contains(.binary) : filter == .binary }
 
     func setChain(_ steps: [FilterStep]) {
-        guard !steps.isEmpty, Set(steps).count == steps.count else { return }
+        guard !steps.isEmpty, steps.count <= FilterStep.maxCount, Set(steps).count == steps.count else { return }
         chain = steps
     }
 
@@ -503,8 +551,23 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func analyze(_ mode: ScanRequest.Analysis) {
-        guard let source, task == nil else { return }
+    func autoEnhance() {
+        guard task == nil, !showingBed, !cropping else { return }
+        guard let info = active?.brightness else {
+            analyze(.histogram, enhance: true)
+            return
+        }
+        guard let choice = info.suggestion else {
+            note = "Почти однородный кадр. Подбери фильтр вручную."
+            return
+        }
+        chainMode = false
+        filter = choice.filter
+        process()
+    }
+
+    func analyze(_ mode: ScanRequest.Analysis, enhance: Bool = false) {
+        guard let source, let id = activeID, task == nil, !showingBed, !cropping else { return }
         let job = ScanRequest()
         request = job
         task = "Анализ документа · FASM…"
@@ -517,7 +580,7 @@ final class Workspace: ObservableObject {
                 let bytes = try job.process(rgb, width: frame.w, height: frame.h, jobs: n,
                                             threshold: nil, median: false, session: session, analysis: mode)
                 let values = bytes.withUnsafeBytes { raw in
-                    (0..<4).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: Int32.self)) }
+                    (0..<(bytes.count / 4)).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: Int32.self)) }
                 }
                 return (values, frame.w, frame.h)
             }
@@ -527,6 +590,14 @@ final class Workspace: ObservableObject {
                 do {
                     try job.check()
                     let (v, width, height) = try result.get()
+                    guard self.activeID == id, let i = self.activeIndex else { return }
+                    if mode == .histogram {
+                        let info = try Brightness(v, pixels: width * height)
+                        self.tabs[i].brightness = info
+                        self.note = "Превью · \(width) × \(height) · порог Оцу \(info.otsu)"
+                        if enhance { self.autoEnhance() }
+                        return
+                    }
                     if mode == .deskew {
                         guard (-90...90).contains(v[0]), v[0] != 0 else {
                             self.note = "Уверенный наклон не найден. Снимок оставлен без изменений."
@@ -559,9 +630,9 @@ final class Workspace: ObservableObject {
         request = job
         task = "Подготовка RGB…"
         let mode = filter, n = UInt8(jobs)
-        let steps = chainMode ? chain : nil
+        let steps = selectedSteps
         let t = usesThreshold ? UInt8(threshold) : nil
-        let title = steps?.map(\.shortName).joined(separator: " → ") ?? mode.rawValue
+        let title = chainMode ? steps.map(\.shortName).joined(separator: " → ") : mode.rawValue
         let summary = title + (t.map { " · порог \($0)" } ?? "") + " · FASM"
         queue.async {
             let result = Result { () throws -> Frame in
@@ -570,8 +641,8 @@ final class Workspace: ObservableObject {
                 let session = try self.backend.start(job)
                 DispatchQueue.main.async { self.task = "Обработка · \(title)…" }
                 let bytes = try job.process(rgb, width: source.w, height: source.h, jobs: n,
-                                            threshold: t, median: steps == nil && mode == .median,
-                                            session: session, paper: steps == nil && mode == .clean, pipeline: steps)
+                                            threshold: t, median: false, session: session,
+                                            pipeline: steps.isEmpty ? nil : steps)
                 return try source.grayscale(bytes)
             }
             DispatchQueue.main.async {

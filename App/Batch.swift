@@ -130,9 +130,7 @@ extension Workspace {
     func enqueue(files: [URL] = [], tabs chosen: [ScanTab] = []) {
         let running = batchActive
         guard task == nil || running, !batchStopping, !cropping, !files.isEmpty || !chosen.isEmpty else { return }
-        let steps: [FilterStep]
-        if chainMode { steps = chain }
-        else { steps = FilterStep.allCases.filter { $0.filter == filter } }
+        let steps = selectedSteps
         let input = files.map { ($0, nil as ScanTab?) } + chosen.map { ($0.url, Optional($0)) }
         for (url, tab) in input {
             let number = batch.count + 1

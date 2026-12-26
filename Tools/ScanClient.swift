@@ -68,12 +68,22 @@ func run() throws {
             switch part {
             case "median": steps.append(.median)
             case "clean": steps.append(.clean)
+            case "otsu": steps.append(.otsu)
+            case "contrast": steps.append(.contrast)
+            case "sauvola": steps.append(.sauvola)
+            case "sharpen": steps.append(.sharpen)
+            case "gaussian": steps.append(.gaussian)
+            case "sobel": steps.append(.sobel)
+            case "thicken": steps.append(.thicken)
+            case "thin": steps.append(.thin)
+            case "invert": steps.append(.invert)
             default:
-                guard let value = UInt8(part) else { throw Failure("Укажи median, clean или порог 0…255") }
+                guard let value = UInt8(part) else { throw Failure("Неизвестный фильтр или порог вне 0…255") }
                 threshold = value
                 steps.append(.binary)
             }
         }
+        guard steps.count <= FilterStep.maxCount else { throw Failure("Допустимо до трёх шагов") }
         guard Set(steps).count == steps.count else { throw Failure("Фильтры не должны повторяться") }
     }
 
@@ -91,9 +101,8 @@ func run() throws {
     }
 
     let pixels = try ScanRequest().process(input.dropFirst(end), width: w, height: h,
-                                           jobs: jobs, threshold: threshold, median: steps == [.median],
-                                           session: try clientSession(), paper: steps == [.clean],
-                                           pipeline: steps.count > 1 ? steps : nil)
+                                           jobs: jobs, threshold: threshold, median: false,
+                                           session: try clientSession(), pipeline: steps.isEmpty ? nil : steps)
     var pgm = Data("P5\n\(w) \(h)\n255\n".utf8)
     pgm.append(pixels)
     try pgm.write(to: URL(fileURLWithPath: args[2]), options: .withoutOverwriting)

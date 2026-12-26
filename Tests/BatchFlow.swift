@@ -110,11 +110,13 @@ struct BatchFlow {
         idle()
         model.edit { $0.rotate(right: true) }
         idle()
+        model.setChain([.gaussian, .contrast, .sauvola])
         model.batchOptions.png = true
         model.batchOptions.bounds = true
         model.batchOptions.deskew = true
         model.enqueue(tabs: [model.tabs[0], model.tabs[2]])
         idle()
+        precondition(model.batch.allSatisfy { $0.steps == [.gaussian, .contrast, .sauvola] && $0.threshold == nil })
         let outputs = try model.batch.map { try Frame.load($0.destination!) }
         precondition(outputs[0].w < 201 && outputs[1].w > outputs[0].w && model.pages.count == 6)
         precondition(model.batch[1].destination?.lastPathComponent == "Page-0002.png")

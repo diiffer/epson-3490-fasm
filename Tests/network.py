@@ -1,6 +1,7 @@
 """Проверки протокола с хоста. Требуется запущенный сервер."""
 import itertools
 import json
+import math
 import os
 import re
 import socket
@@ -9,6 +10,7 @@ import subprocess
 import tempfile
 import time
 from contextlib import contextmanager
+from fractions import Fraction
 from pathlib import Path
 
 session = Path(tempfile.gettempdir()) / f"scanline-cli-{os.getuid()}.session"
@@ -105,8 +107,80 @@ def check(w, h, op, jobs, t, fragment=False):
     assert pixels == bytes(expected)
 
 
-def pipeline(w, h, jobs, steps, threshold=135, op=6):
-    rgb = bytes((i * 43 + i // 7 * 17) % 256 for i in range(w*h*3))
+def histogram(values):
+    bins = [0] * 256
+    for pixel in values:
+        bins[pixel] += 1
+    return bins
+
+
+def otsu(bins):
+    # Сравниваем межклассовые дисперсии точно, при равенстве берём первый порог.
+    n = sum(bins)
+    total = sum(i * count for i, count in enumerate(bins))
+    best, threshold = 0, 128
+    count = weight = 0
+    for i, size in enumerate(bins):
+        if not size:
+            continue
+        count += size
+        weight += i * size
+        if count == n:
+            break
+        score = Fraction((n * weight - total * count)**2, count * (n - count))
+        if score > best:
+            best, threshold = score, i + 1
+    return threshold
+
+
+def check_histogram(w, h, rgb):
+    bins = histogram((77*r + 150*g + 29*b) // 256 for r, g, b in zip(*[iter(rgb)]*3))
+    cut = otsu(bins)
+    n = sum(bins)
+    dark = sum(bins[:cut])
+    light = n - dark
+    mean = sum(i * count for i, count in enumerate(bins)) / n
+    variance = sum((i - mean)**2 * count for i, count in enumerate(bins)) / n
+    choice = 0
+    if min(dark, light) > n // 1000 and variance >= 9:
+        paper = sum(i * bins[i] for i in range(cut, 256)) / light
+        ink = sum(i * bins[i] for i in range(cut)) / dark
+        between = dark * light * (paper - ink)**2 / n**2
+        choice = 14 if between >= 0.9 * variance else 16 if paper > 175 and dark * 3 < n else 15
+    with connect() as sock:
+        sock.sendall(request(w, h, 13) + rgb)
+        assert receive(sock, 24) == request(w, h, 13, min(h, 4), size=1032)
+        assert receive(sock, 1032) == struct.pack("<258I", *bins, cut, choice)
+
+
+def sauvola(src, w, h, x, y):
+    window = [src[j*w+i] for j in range(max(0, y-7), min(y+8, h))
+              for i in range(max(0, x-7), min(x+8, w))]
+    n = len(window)
+    mean = sum(window) / n
+    sigma = math.sqrt(sum((v - mean)**2 for v in window) / n)
+    return 255 if src[y*w+x] >= mean * (1 + 0.2 * (sigma / 128 - 1)) else 0
+
+
+def kernel(code, window):
+    a, b, c, d, e, f, g, h, i = window
+    if code == 17:
+        value = 5*e - b - d - f - h
+    elif code == 18:
+        value = (a + 2*b + c + 2*d + 4*e + 2*f + g + 2*h + i) // 16
+    elif code == 19:
+        value = abs(c + 2*f + i - a - 2*d - g) + abs(g + 2*h + i - a - 2*b - c)
+    elif code == 20:
+        value = min(window)
+    else:
+        value = max(window)
+    return max(0, min(255, value))
+
+
+def pipeline(w, h, jobs, steps, threshold=135, op=6, rgb=None):
+    if rgb is None:
+        rgb = bytes((i * 43 + i // 7 * 17) % 256 for i in range(w*h*3))
+    assert len(rgb) == w*h*3
     t = threshold if 2 in steps else 0
     with connect() as sock:
         sock.sendall(request(w, h, op, jobs, t))
@@ -118,6 +192,10 @@ def pipeline(w, h, jobs, steps, threshold=135, op=6):
     values = [(77*r + 150*g + 29*b) // 256 for r, g, b in zip(*[iter(rgb)]*3)]
     for code in steps:
         src = values.copy()
+        if code == 14:
+            cut = otsu(histogram(src))
+        elif code == 15:
+            low, high = min(src), max(src)
         for i, pixel in enumerate(src):
             y, x = divmod(i, w)
             if code == 2:
@@ -129,7 +207,19 @@ def pipeline(w, h, jobs, steps, threshold=135, op=6):
                             for nx, ny in ((x+d,y), (x-d,y), (x,y+d), (x,y-d))
                             if 0 <= nx < w and 0 <= ny < h)
                 values[i] = min(255, pixel * 255 // max(144, white-12))
-    assert actual == bytes(values), (w, h, jobs, steps)
+            elif code == 14:
+                values[i] = 255 if pixel >= cut else 0
+            elif code == 15 and low != high:
+                values[i] = (pixel - low) * 255 // (high - low)
+            elif code == 16:
+                values[i] = sauvola(src, w, h, x, y)
+            elif 17 <= code <= 21 and 0 < x < w-1 and 0 < y < h-1:
+                values[i] = kernel(code, [src[i+j+k] for j in (-w, 0, w) for k in (-1, 0, 1)])
+            elif code == 22:
+                values[i] = 255 - pixel
+    if actual != bytes(values):
+        i = next(i for i, pixel in enumerate(values) if actual[i] != pixel)
+        raise AssertionError((w, h, jobs, op, steps, i, actual[i], values[i]))
 
 
 for index in (0, 31):
@@ -177,7 +267,31 @@ for value, blank in [(255, 1), (235, 1), (234, 0), (0, 0)]:
         assert struct.unpack("<6i", receive(sock, 24))[5] == blank
 print("Shared queue wrap-around, invalid requests and blank pages OK")
 
+check_histogram(1, 1, bytes([210])*3)
+check_histogram(2, 1, bytes([80])*3 + bytes([82])*3)
+check_histogram(2, 1, bytes([20])*3 + bytes([230])*3)
+check_histogram(20, 50, bytes([50])*300 + bytes([170])*1350 + bytes([240])*1350)
+check_histogram(3, 1, bytes([30])*3 + bytes([90])*3 + bytes([150])*3)
+check_histogram(32, 8, bytes(range(256))*3)
+for code in range(14, 23):
+    pipeline(23, 19, 8, (code,))
+for jobs in (1, 4):
+    pipeline(21, 67, jobs, (18, 15, 16), op=7)
+    pipeline(19, 33, jobs, (15, 17, 14))
+pipeline(3, 3, 8, (20, 21, 22), op=7)
+pipeline(1, 1, 8, (16,), rgb=bytes(3))
+pipeline(2, 9, 8, (19, 18, 16))
+pipeline(5, 1, 2, (15,), rgb=bytes([137])*15)
+pipeline(2, 3, 4, (14,), rgb=bytes([100])*18)
+pipeline(11, 9, 2, (14, 22, 2), op=7)
+for steps, t in [((14, 0, 0), 1), ((15, 15, 0), 0), ((22, 0, 16), 0), ((23, 0, 0), 0)]:
+    with connect() as sock:
+        sock.sendall(request(1, 1, 6, 1, t) + bytes(steps))
+        assert header.unpack(receive(sock, header.size))[4] == 1
+print("Histogram, Otsu, Sauvola, contrast, kernels and enhanced chains OK")
+
 for packet, code in [
+    (request(1601, 1, op=13), 2), (request(1, 1, op=13, t=1), 1),
     (request(1, 1, magic=b"XXXX"), 1), (request(1, 1, version=1), 1),
     (request(1, 1, t=1), 1), (request(1601, 1, op=10), 2),
     (request(1, 1601, op=11), 2), (request(0, 4), 1), (request(1, 1, op=4), 1),

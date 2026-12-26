@@ -98,6 +98,10 @@ struct AppFlow {
                                         threshold: nil, median: false, session: session, paper: true)
         precondition(processed.count == 2480 * 3508 && processed.allSatisfy { $0 == 255 })
         print("A4 over isolated channel OK")
+        let adaptive = try job.process(a4, width: 2480, height: 3508, jobs: 4, threshold: nil,
+                                       median: false, session: session, pipeline: [.contrast, .sauvola], batch: true)
+        precondition(adaptive == processed)
+        print("A4 contrast and Sauvola in batch mode OK")
         let chain: [FilterStep] = [.median, .clean, .binary]
         let document = try job.process(a4, width: 2480, height: 3508, jobs: 4, threshold: 200,
                                        median: false, session: session, pipeline: chain)
