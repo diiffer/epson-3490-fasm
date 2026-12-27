@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="246" viewBox="0 0 1120 246" role="img" aria-labelledby="title">
+  <title id="title">Scanline · Epson Perfection 3490 Photo · macOS</title>
+  <defs>
+    <linearGradient id="back" x2="1" y2=".25">
+      <stop stop-color="#18191c"/><stop offset="1" stop-color="#202529"/>
+    </linearGradient>
+    <linearGradient id="icon" x2=".2" y2="1">
+      <stop stop-color="#1b9f89"/><stop offset="1" stop-color="#073e45"/>
+    </linearGradient>
+    <linearGradient id="beam" x2="0" y2="1">
+      <stop stop-color="#69ffe0" stop-opacity="0"/><stop offset="1" stop-color="#69ffe0" stop-opacity=".24"/>
+    </linearGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1.1" fill="#627173" opacity=".42"/>
+    </pattern>
+  </defs>
+  <rect x="1" y="1" width="1118" height="244" rx="22" fill="url(#back)" stroke="#36383c" stroke-width="2"/>
+  <rect x="595" y="20" width="500" height="206" fill="url(#dots)"/>
+  <g transform="translate(52 61)">
+    <rect width="124" height="124" rx="29" fill="url(#icon)" stroke="#57cbb3" stroke-opacity=".5"/>
+    <path d="M24 45V24H45 M79 24H100V45 M24 79V100H45 M79 100H100V79" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M15 62H109" stroke="#8cffd4" stroke-width="9" stroke-linecap="round"/>
+  </g>
+  <g font-family="Helvetica Neue,Arial,sans-serif">
+    <text x="210" y="128" font-size="80" font-weight="700" letter-spacing="-3" fill="#f3f4f6">Scanline</text>
+    <text x="214" y="170" font-size="23" fill="#bdc4cc">Epson Perfection 3490 Photo</text>
+  </g>
+  <g stroke-linejoin="round">
+    <g transform="translate(735 60) rotate(-12 90 66)">
+      <rect width="184" height="137" rx="10" fill="#303c44" stroke="#76919b" stroke-width="2"/>
+      <circle cx="44" cy="43" r="15" fill="#fce075"/>
+      <path d="M10 109L62 65L86 87L132 43L174 82V126H10Z" fill="#54888b"/>
+      <path d="M10 116L37 96L69 108L103 74L174 109V126H10Z" fill="#27595e"/>
+    </g>
+    <g transform="translate(879 32) rotate(7 70 87)">
+      <path d="M10 0H104L140 36V166Q140 176 130 176H10Q0 176 0 166V10Q0 0 10 0Z" fill="#272b31" stroke="#b5bdcb" stroke-width="2"/>
+      <path d="M104 0V36H140" fill="#3c444e" stroke="#b5bdcb" stroke-width="2"/>
+      <path d="M23 33H75" stroke="#fce075" stroke-width="7" stroke-linecap="round"/>
+      <path d="M23 58H116M23 74H100M23 90H116M23 120H116M23 136H85" stroke="#919cae" stroke-width="5" stroke-linecap="round"/>
+    </g>
+    <path d="M683 77H1055V139H683Z" fill="url(#beam)"/>
+    <path d="M683 139H1055" stroke="#71f6d5" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>
