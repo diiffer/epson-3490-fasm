@@ -325,6 +325,14 @@ final class Workspace: ObservableObject {
     }
 
     @Published var threshold = 128.0 { didSet { defaults.set(threshold, forKey: "threshold") } }
+    @Published var native = false {
+        didSet {
+            defaults.set(native, forKey: "native")
+            if native { queue.async { self.backend.stop() } }
+        }
+    }
+    let offline: Bool
+    var engineName: String { native ? "Mac" : "FASM" }
     @Published var jobs = 4 { didSet { defaults.set(jobs, forKey: "jobs") } }
     @Published var batch = [BatchItem]()
     @Published var batchOptions = BatchOptions()
@@ -349,9 +357,11 @@ final class Workspace: ObservableObject {
     }
     private let defaults: UserDefaults
 
-    init(defaults stored: UserDefaults = .standard) {
+    init(defaults stored: UserDefaults = .standard, offline: Bool = false) {
+        self.offline = offline
         defaults = stored
         folder = stored.url(forKey: "scanFolder") ?? Self.defaultFolder
+        _native = Published(initialValue: offline || stored.bool(forKey: "native"))
         chainMode = stored.bool(forKey: "chainMode")
         if let codes = stored.array(forKey: "filterChain") as? [Int] {
             let steps = codes.compactMap { UInt8(exactly: $0).flatMap(FilterStep.init(rawValue:)) }
@@ -585,18 +595,12 @@ final class Workspace: ObservableObject {
         guard let source, let id = activeID, task == nil, !showingBed, !cropping else { return }
         let job = ScanRequest()
         request = job
-        task = "Анализ документа · FASM…"
-        let n = UInt8(jobs)
+        task = "Анализ документа · \(engineName)…"
+        let processor = ImageProcessor(backend: native ? nil : backend, jobs: UInt8(jobs), job: job)
         queue.async {
             let result = Result { () throws -> ([Int], Int, Int) in
                 let frame = try Edits().apply(to: source, maxSide: 1600)
-                let rgb = try frame.rgb(job)
-                let session = try self.backend.start(job)
-                let bytes = try job.process(rgb, width: frame.w, height: frame.h, jobs: n,
-                                            threshold: nil, median: false, session: session, analysis: mode)
-                let values = bytes.withUnsafeBytes { raw in
-                    (0..<(bytes.count / 4)).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: Int32.self)) }
-                }
+                let values = try processor.analyze(frame, mode: mode)
                 return (values, frame.w, frame.h)
             }
             DispatchQueue.main.async {
@@ -644,21 +648,16 @@ final class Workspace: ObservableObject {
         let job = ScanRequest()
         request = job
         task = "Подготовка RGB…"
-        let mode = filter, n = UInt8(jobs)
+        let mode = filter
+        let processor = ImageProcessor(backend: native ? nil : backend, jobs: UInt8(jobs), job: job)
         let steps = selectedSteps
         let t = selectedThreshold
         let title = chainMode ? steps.map(\.shortName).joined(separator: " → ") : mode.rawValue
-        let summary = title + (t.map { " · порог \($0)" } ?? "") + " · FASM"
+        let summary = title + (t.map { " · порог \($0)" } ?? "") + " · " + engineName
         queue.async {
             let result = Result { () throws -> Frame in
-                let rgb = try source.rgb(job)
-                DispatchQueue.main.async { self.task = "Подключение к FASM…" }
-                let session = try self.backend.start(job)
                 DispatchQueue.main.async { self.task = "Обработка · \(title)…" }
-                let bytes = try job.process(rgb, width: source.w, height: source.h, jobs: n,
-                                            threshold: t, median: false, session: session,
-                                            pipeline: steps.isEmpty ? nil : steps)
-                return try source.grayscale(bytes)
+                return try processor.apply(source, steps: steps, threshold: t)
             }
             DispatchQueue.main.async {
                 self.task = nil

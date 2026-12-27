@@ -29,7 +29,7 @@ struct PhotoPanel: View {
                 Button {
                     if boxes.isEmpty { detect() } else { confirm = true }
                 } label: { Label("Найти рамки", systemImage: "viewfinder") }
-                    .disabled(finding).help("Определить границы и наклон на FASM")
+                    .disabled(finding || model.native).help("Определить границы и наклон на FASM")
                 Divider().frame(height: 15)
                 Button(action: add) { Label("Добавить", systemImage: "plus") }
                     .disabled(finding || boxes.count >= 16 || min(source.w, source.h) < 12)
@@ -63,7 +63,12 @@ struct PhotoPanel: View {
             }.padding(.leading, 7)
         }.padding(12).frame(width: 870, height: 566)
         .background(Graphite.base).preferredColorScheme(.dark).tint(accent)
-        .onAppear { detect() }
+        .onAppear {
+            if model.native {
+                add()
+                message = "Ручной режим. Для автопоиска и RGB выбери FASM."
+            } else { detect() }
+        }
         .onDisappear { stop() }
         .task(id: active) {
             stopPreview()
@@ -149,6 +154,7 @@ struct PhotoPanel: View {
     }
 
     private func detect() {
+        guard !model.native else { return }
         stop()
         finding = true
         message = "Поиск фотографий · FASM"
@@ -172,13 +178,17 @@ struct PhotoPanel: View {
 
     private func update(_ box: PhotoBox) {
         guard !finding, model.task == nil, active == box else { return }
-        let job = ScanRequest(), jobs = UInt8(model.jobs)
+        let job = ScanRequest(), jobs = UInt8(model.jobs), native = model.native
         request = job
         model.request = job
         model.queue.async {
             do {
                 let frame = try box.extract(source, maxSide: 800)
                 DispatchQueue.main.async { if request === job { preview = frame } }
+                if native {
+                    DispatchQueue.main.async { if request === job { stop() } }
+                    return
+                }
                 let levels = try PhotoRGB(frame, backend: model.backend, job: job, jobs: jobs)
                 DispatchQueue.main.async {
                     guard request === job else { return }

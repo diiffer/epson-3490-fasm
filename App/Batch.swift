@@ -28,6 +28,7 @@ struct BatchItem: Identifiable {
     let jobs: UInt8
     let destination: URL?
     var options: BatchOptions
+    var native = false
     var photo: PhotoExport?
     var status = Status.waiting
     var detail = ""
@@ -47,14 +48,10 @@ struct BatchItem: Identifiable {
         case photo(URL, Frame?)
     }
 
-    private func prepare(_ source: Frame, job: ScanRequest, session: ScanSession) throws -> Frame? {
+    private func prepare(_ source: Frame, processor: ImageProcessor) throws -> Frame? {
         guard options.skipBlank || options.bounds || options.deskew else { return source }
         let preview = try Edits().apply(to: source, maxSide: 1600)
-        let bytes = try job.process(preview.rgb(job), width: preview.w, height: preview.h,
-                                    jobs: jobs, threshold: nil, median: false, session: session, analysis: .page)
-        let info = bytes.withUnsafeBytes { raw in
-            (0..<6).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: Int32.self)) }
-        }
+        let info = try processor.analyze(preview, mode: .page)
         if options.skipBlank && info[5] == 1 { return nil }
         var result = source
         if options.bounds, info[0] >= 0, info[1] >= 0, info[2] <= preview.w, info[3] <= preview.h,
@@ -78,17 +75,15 @@ struct BatchItem: Identifiable {
         try job.check()
         let input = try frame ?? Frame.load(url)
         if let photo, let destination {
+            guard !native || photo.amount == 0 else { throw Failure("Восстановление цвета требует FASM") }
             let output = try photo.render(input, backend: backend, job: job, jobs: jobs)
             try job.check()
             try output.save(destination, format: photo.format)
             return .photo(destination, photo.openTab ? try? Frame.load(destination) : nil)
         }
-        let session = try backend.start(job)
-        guard let source = try prepare(input, job: job, session: session) else { return .blank }
-        try job.check()
-        let bytes = try job.process(source.rgb(job), width: source.w, height: source.h, jobs: jobs,
-                                    threshold: threshold, median: false, session: session, pipeline: steps, batch: true)
-        let output = try source.grayscale(bytes)
+        let processor = ImageProcessor(backend: native ? nil : backend, jobs: jobs, job: job)
+        guard let source = try prepare(input, processor: processor) else { return .blank }
+        let output = try processor.apply(source, steps: steps, threshold: threshold, batch: true)
         try job.check()
         if let destination {
             try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
@@ -147,7 +142,7 @@ extension Workspace {
             let dest = batchOptions.png ? folder.appendingPathComponent("Batch-" + batchID.uuidString).appendingPathComponent(name) : nil
             batch.append(BatchItem(number: number, url: url, tabID: tab?.id, edits: tab?.edits,
                                    steps: steps, threshold: selectedThreshold,
-                                   jobs: UInt8(jobs), destination: dest, options: batchOptions))
+                                   jobs: UInt8(jobs), destination: dest, options: batchOptions, native: native))
         }
         showBatch = true
         guard !running else { return }
@@ -173,7 +168,7 @@ extension Workspace {
             let photo = PhotoExport(box: box, amount: amount, format: format, openTab: openTabs)
             batch.append(BatchItem(number: batch.count+1, url: tab.url, tabID: tab.id, edits: tab.edits,
                                    steps: [], threshold: nil, jobs: UInt8(jobs), destination: url,
-                                   options: BatchOptions(), photo: photo))
+                                   options: BatchOptions(), native: native, photo: photo))
         }
         showBatch = true
         batchPaused = false
@@ -187,6 +182,7 @@ extension Workspace {
                 guard batch[i].id == id else { continue }
             } else if batch[i].status != .failed { continue }
             if batch[i].status == .blank { batch[i].options.skipBlank = false }
+            batch[i].native = native
             batch[i].status = .waiting
             batch[i].detail = ""
         }
