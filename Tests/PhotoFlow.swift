@@ -32,7 +32,8 @@ struct PhotoFlow {
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)
         let file = folder.appendingPathComponent("source.png")
         let defaults = UserDefaults(suiteName: suite)!
-        let model = Workspace(defaults: defaults)
+        let offline = CommandLine.arguments.contains("--offline")
+        let model = Workspace(defaults: defaults, offline: offline)
         defer {
             model.shutdown()
             defaults.removePersistentDomain(forName: suite)
@@ -52,7 +53,14 @@ struct PhotoFlow {
         let input = model.source!
         precondition(input.image.colorSpace?.name == CGColorSpace.displayP3)
         let job = ScanRequest()
-        let boxes = try PhotoBox.detect(input, backend: model.backend, job: job, jobs: 4)
+        let boxes: [PhotoBox]
+        if offline {
+            let size = CGSize(width: 524, height: 784)
+            boxes = [PhotoBox(center: CGPoint(x: 355, y: 480), size: size),
+                     PhotoBox(center: CGPoint(x: 1030, y: 610), size: size, degrees: 8)]
+        } else {
+            boxes = try PhotoBox.detect(input, backend: model.backend, job: job, jobs: 4)
+        }
         precondition(boxes.count == 2 && abs(boxes[0].degrees) < 0.2 && abs(boxes[1].degrees - 8) < 0.4)
         let crop = try boxes[1].extract(input)
         let data = try crop.rgb(job)
@@ -67,15 +75,19 @@ struct PhotoFlow {
             let i = (80*crop.w+x)*3
             precondition(data[i] > 170 && data[i+1] < 100)
         }
-        let rgb = try PhotoRGB(crop, backend: model.backend, job: job, jobs: 2)
-        let enhanced = try rgb.restore(crop, amount: 0.7)
-        let corrected = try enhanced.rgb(job)
-        precondition(corrected != data && enhanced.image.colorSpace?.name == CGColorSpace.displayP3)
-        print("Two photos, rotation, four corners, RGB and color restoration OK")
+        if offline {
+            print("Manual frames, rotation and four corners OK")
+        } else {
+            let rgb = try PhotoRGB(crop, backend: model.backend, job: job, jobs: 2)
+            let enhanced = try rgb.restore(crop, amount: 0.7)
+            let corrected = try enhanced.rgb(job)
+            precondition(corrected != data && enhanced.image.colorSpace?.name == CGColorSpace.displayP3)
+            print("Two photos, rotation, four corners, RGB and color restoration OK")
+        }
         for format in PhotoFormat.allCases {
             model.clearBatch()
             model.select(model.tabs[0].id)
-            model.enqueuePhotos(boxes, amount: format == .png ? 0.7 : 0, format: format,
+            model.enqueuePhotos(boxes, amount: !offline && format == .png ? 0.7 : 0, format: format,
                                 openTabs: format == .tiff, folder: folder)
             wait()
             precondition(model.batch.count == 2 && model.tabs.count == 3)
@@ -105,6 +117,7 @@ struct PhotoFlow {
         wait()
         let remaining = try Data(contentsOf: file)
         precondition(model.batch.count == 1 && model.batch[0].status == .done && remaining == original)
+        if offline { precondition(model.native && !model.backend.running) }
         print("Selection and unchanged sheet OK")
     }
 }

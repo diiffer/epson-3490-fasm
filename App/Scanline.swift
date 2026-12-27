@@ -12,8 +12,10 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(sleepMac), name: NSWorkspace.willSleepNotification, object: nil)
         center.addObserver(self, selector: #selector(wakeMac), name: NSWorkspace.didWakeNotification, object: nil)
-        DispatchQueue.global(qos: .utility).async { Backend.recover() }
-        DispatchQueue.main.async { [weak self] in self?.workspace?.offerRecovery() }
+        if workspace?.native != true { DispatchQueue.global(qos: .utility).async { Backend.recover() } }
+        if workspace?.offline != true {
+            DispatchQueue.main.async { [weak self] in self?.workspace?.offerRecovery() }
+        }
     }
 
     @objc func sleepMac(_ notification: Notification) {
@@ -23,7 +25,7 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
 
     @objc func wakeMac(_ notification: Notification) {
         scanner?.wake()
-        DispatchQueue.global(qos: .utility).async { Backend.recover() }
+        if workspace?.native != true { DispatchQueue.global(qos: .utility).async { Backend.recover() } }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -58,8 +60,9 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
 struct Scanline: App {
     @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(Lifecycle.self) var lifecycle
-    @StateObject private var model = Workspace()
-    @StateObject private var scanner = Scanner()
+    private static let offline = CommandLine.arguments.contains("--offline")
+    @StateObject private var model = Workspace(offline: Scanline.offline)
+    @StateObject private var scanner = Scanner(discover: !Scanline.offline)
 
     var body: some Scene {
         Window("Scanline", id: "main") {
@@ -230,8 +233,17 @@ struct Studio: View {
             HStack {
                 section("ОБРАБОТКА")
                 Spacer()
-                Text("FASM").font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 7).padding(.vertical, 3).background(.secondary.opacity(0.1), in: Capsule())
+                Menu {
+                    Picker("Обработка", selection: $model.native) {
+                        Text("FASM · Docker").tag(false)
+                        Text("На Mac без Docker").tag(true)
+                    }
+                } label: {
+                    Text(model.engineName).font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 7).padding(.vertical, 3).background(.secondary.opacity(0.1), in: Capsule())
+                }.menuStyle(.borderlessButton).fixedSize()
+                    .disabled(busy || model.offline || model.batchActive || model.showOCR || model.showPhotos)
+                    .help("Выбрать способ обработки")
             }.padding(.bottom, compact ? 5 : 10)
             FilterPanel(model: model, compact: compact).disabled(busy)
             if model.usesThreshold {
@@ -242,10 +254,14 @@ struct Studio: View {
                 }.padding(.top, compact ? 5 : 12).disabled(busy)
             }
             HStack {
-                Text("Процессы")
-                Spacer()
-                Stepper("\(model.jobs)", value: $model.jobs, in: 1...8)
-                    .monospacedDigit().fixedSize()
+                if model.native {
+                    Label("Локальная обработка", systemImage: "desktopcomputer").foregroundStyle(Graphite.label)
+                } else {
+                    Text("Процессы")
+                    Spacer()
+                    Stepper("\(model.jobs)", value: $model.jobs, in: 1...8)
+                        .monospacedDigit().fixedSize()
+                }
             }.padding(.top, compact ? 5 : 15).disabled(busy)
         }
     }

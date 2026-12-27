@@ -56,7 +56,7 @@ final class OCRSession: ObservableObject {
         guard model.task == nil, !sources.isEmpty else { return }
         reset()
         let jobs = UInt8(model.jobs)
-        let backend = prepare ? model.backend : nil
+        let backend = prepare && !model.native ? model.backend : nil
         run(model, title: "Распознавание…") { job in
             try OCR.recognize(sources, language: language, backend: backend, jobs: jobs, job: job) { count in
                 DispatchQueue.main.async { self.completed = count }
@@ -122,7 +122,7 @@ struct OCRPanel: View {
                             ForEach(OCRLanguage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.labelsHidden().fixedSize().accessibilityLabel("Язык распознавания")
                         Spacer()
-                        Toggle("Подготовка FASM", isOn: $prepare).toggleStyle(.checkbox)
+                        Toggle("Подготовка FASM", isOn: $prepare).toggleStyle(.checkbox).disabled(model.native)
                             .help("Выровнять контраст и осветлить тёмный фон через Docker. Сними флажок для работы без Docker.")
                     }.disabled(busy).padding(.horizontal, 14).frame(height: 45)
                     Divider()
@@ -163,7 +163,7 @@ struct OCRPanel: View {
         }
         .padding(12).frame(width: 760, height: 510).background(Graphite.base)
         .preferredColorScheme(.dark).tint(accent).interactiveDismissDisabled(busy)
-        .onAppear { alternate = !model.showPages && model.output != nil && model.display != .original }
+        .onAppear { prepare = !model.native; alternate = !model.showPages && model.output != nil && model.display != .original }
         .onChange(of: alternate) { _, _ in index = 0; session.reset() }
         .onChange(of: language) { _, _ in session.reset() }
         .onChange(of: prepare) { _, _ in session.reset() }

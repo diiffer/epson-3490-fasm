@@ -10,7 +10,8 @@ struct BatchFlow {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
         let fm = FileManager.default
         try fm.createDirectory(at: dir, withIntermediateDirectories: false)
-        let model = Workspace(defaults: defaults)
+        let offline = CommandLine.arguments.contains("--offline")
+        let model = Workspace(defaults: defaults, offline: offline)
         defer {
             model.shutdown()
             defaults.removePersistentDomain(forName: suite)
@@ -126,6 +127,7 @@ struct BatchFlow {
         let outputs = try model.batch.map { try Frame.load($0.destination!) }
         precondition(outputs[0].w < 201 && outputs[1].w > outputs[0].w && model.pages.count == 6)
         precondition(model.batch[1].destination?.lastPathComponent == "Page-0002.png")
+        if offline { precondition(!model.backend.running && model.native) }
         print("Open tabs, manual edits, auto bounds, deskew and numbered PNG OK")
     }
 }

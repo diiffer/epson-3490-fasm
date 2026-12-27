@@ -7,7 +7,8 @@ struct WorkspaceFlow {
         let defaults = UserDefaults(suiteName: suite)!
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        let model = Workspace(defaults: defaults)
+        let offline = CommandLine.arguments.contains("--offline")
+        let model = Workspace(defaults: defaults, offline: offline)
         defer {
             model.shutdown()
             defaults.removePersistentDomain(forName: suite)
@@ -59,7 +60,7 @@ struct WorkspaceFlow {
         model.edit { $0.rotate(right: true) }
         wait()
         precondition(model.source?.w == 100 && model.active?.dirty == true)
-        if CommandLine.arguments.contains("--fasm") {
+        if CommandLine.arguments.contains("--fasm") || offline {
             model.fraction = 1
             model.process()
             wait()
@@ -212,6 +213,7 @@ struct WorkspaceFlow {
         precondition(model.pages.isEmpty && model.pdfUndo.isEmpty && model.canClearPDF)
         model.clearPDF()
         precondition(!model.canClearPDF && model.pdfRedo.isEmpty)
+        if offline { precondition(!model.backend.running && model.native && !defaults.bool(forKey: "native")) }
         print("Workspace and PDF history OK")
     }
 }

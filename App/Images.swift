@@ -81,8 +81,12 @@ struct Frame {
               let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8,
                                bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: [],
                                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        else { throw Failure("Некорректный ответ FASM") }
+        else { throw Failure("Некорректный размер результата обработки") }
         return Frame(image: cg, dpi: dpi)
+    }
+
+    static func checkSpace(bytes: Int, available: Int?) throws {
+        if let available, available < bytes { throw Failure("На диске недостаточно места") }
     }
 
     func save(_ url: URL, format: PhotoFormat = .png) throws {
@@ -100,7 +104,7 @@ struct Frame {
         guard CGImageDestinationFinalize(dest) else { throw Failure("Не удалось записать \(format.rawValue)") }
         let folder = url.deletingLastPathComponent()
         let capacity = try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
-        if let capacity, capacity < data.length { throw Failure("На диске недостаточно места") }
+        try Self.checkSpace(bytes: data.length, available: capacity)
         let tmp = folder.appendingPathComponent(".\(UUID().uuidString)." + format.fileExtension)
         defer { try? FileManager.default.removeItem(at: tmp) }
         try (data as Data).write(to: tmp, options: .withoutOverwriting)

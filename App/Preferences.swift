@@ -36,7 +36,9 @@ struct Preferences: View {
                 Picker("Фильтр", selection: $model.filter) {
                     ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.disabled(model.chainMode)
-                Stepper("Процессы FASM · \(model.jobs)", value: $model.jobs, in: 1...8)
+                Toggle("Обработка на Mac без Docker", isOn: $model.native)
+                    .disabled(model.offline || model.showOCR || model.showPhotos || model.batchActive)
+                Stepper("Процессы FASM · \(model.jobs)", value: $model.jobs, in: 1...8).disabled(model.native)
             }.padding(16).frame(maxWidth: .infinity).graphitePanel()
         }.padding(20).frame(width: 460).background(Graphite.base)
             .disabled(scanner.active || model.task != nil).preferredColorScheme(.dark)
