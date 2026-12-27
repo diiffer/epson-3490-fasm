@@ -147,7 +147,30 @@ def check_photos():
         assert abs((top+bottom)/2 - 256*cy + k*cx) < 300
     assert photo_query(w, h, rgb, 14, 1) == result
     assert photo_query(w, h, bytes(255-v for v in rgb), 14, 8) == result
+    # У Epson тёмная кромка слева, засветка справа и плавный перепад по высоте.
+    # Углы дают уровень около 155, хотя фон в середине намного светлее.
+    def platen(x, y):
+        if x < 18:
+            return 55 if y < 25 or y >= h-25 else 32
+        if x == w-1:
+            return 255
+        return 221 + 32*x//w - 23*y//h
+
+    bed = bytes(v for y in range(h) for x in range(w) for v in [platen(x, y)]*3)
+    assert not any(photo_query(w, h, bed, 14))
+    pair = bytearray(bed)
+    for i in range(0, len(rgb), 3):
+        if rgb[i+1] == 110:
+            pair[i:i+3] = rgb[i:i+3]
+    assert photo_query(w, h, pair, 14) == result
+    assert photo_query(w, h, bytes(255-v for v in pair), 14, 8) == result
+    # Один снимок доходит до верхнего края. Вторая полоса осталась свободной.
+    top = bytearray(v for y in range(120) for x in range(100)
+                    for v in [40 if 20 <= x < 80 and y < 70 else 230]*3)
+    top[:3] = top[-300:-297] = bytes([55])*3
+    assert photo_query(100, 120, top, 14)[:6] == (1, 20*256, 79*256, 0, 69*256, 0)
     assert not any(photo_query(1, 1, bytes(3), 14))
+    assert not any(photo_query(1600, 3, bytes(1600*3*3), 14))
     assert not any(photo_query(1600, 40, bytes(1600*40*3), 14))
     # Много отдельных пятен. Ответ ограничен 16 рамками, крайние точки не замыкают соседние строки.
     grid = bytes(v for y in range(160) for x in range(160)

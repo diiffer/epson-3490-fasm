@@ -9,6 +9,8 @@ STRIDE = 20
 SCALE = 256
 SLOPE = 72
 MIN_DIFF = 14
+MAX_DRIFT = 48
+EDGE_PART = 24
 
 section '.bss' writable
     points rd MAX_SIDE * MAX_SIDE
@@ -45,8 +47,22 @@ macro visit {
 @@:
 }
 
+; Область целиком в узкой полосе у одной из кромок стекла.
+macro check_edge lo, hi, side {
+    imul eax, side, SCALE
+    imul edx, hi, EDGE_PART
+    cmp edx, eax
+    jb .return
+    sub eax, lo
+    imul eax, EDGE_PART
+    imul edx, side, SCALE
+    cmp eax, edx
+    jb .return
+}
+
 ; rdi — число рамок и их координаты, rsi — Gray8, edx — ширина, ecx — высота
 find_photos:
+    push rbp
     push rbx
     push r12
     push r13
@@ -54,24 +70,19 @@ find_photos:
     push r15
     mov r8d, edx
     mov r9d, ecx
-    call corner_level
-    imul r9d, r8d
-    xor ecx, ecx
-.mask:
-    movzx eax, byte [rsi + rcx]
-    sub eax, r11d
-    add eax, MIN_DIFF - 1
-    cmp eax, 2 * MIN_DIFF - 2
-    seta byte [rsi + rcx]
-    inc ecx
-    cmp ecx, r9d
-    jb .mask
-
     mov rdx, rdi
     xor eax, eax
     mov ecx, 1 + LIMIT * 5
     rep stosd
     mov rdi, rdx
+    cmp r9d, 4
+    jb .done
+    push rdi
+    call corner_level
+    call .mask
+    pop rdi
+    mov ebp, r9d
+    imul r9d, r8d
     xor r10d, r10d
 .scan:
     cmp byte [rsi + r10], 0
@@ -131,6 +142,81 @@ find_photos:
     pop r13
     pop r12
     pop rbx
+    pop rbp
+    ret
+
+; rsi — Gray8, r8d и r9d — размеры, r11d — запасной уровень фона.
+; В каждом столбце берём две полосы с отступом от кромки стекла.
+.mask:
+    mov ebx, r9d
+    shr ebx, 7
+    jnz .start
+    inc ebx
+.start:
+    imul r11d, ebx
+    mov r10d, r9d
+    dec r10d
+    imul r10d, r8d
+    xor ecx, ecx
+.column:
+    mov eax, ebx
+    imul eax, r8d
+    lea rdx, [rsi + rcx]
+    lea r12, [rdx + rax]
+    add rdx, r10
+    sub rdx, rax
+    xor r13d, r13d
+    xor r14d, r14d
+    mov r15d, ebx
+.sample:
+    movzx eax, byte [r12]
+    add r13d, eax
+    movzx eax, byte [rdx]
+    add r14d, eax
+    add r12, r8
+    sub rdx, r8
+    dec r15d
+    jnz .sample
+
+    ; Если одна полоса попала на снимок, берём фон последнего надёжного столбца.
+    sub r14d, r13d
+    imul eax, ebx, MAX_DRIFT
+    cmp r14d, eax
+    jg .fallback
+    neg eax
+    cmp r14d, eax
+    jl .fallback
+    lea r11d, [r14 + r13*2]
+    shr r11d, 1
+    jmp .line
+.fallback:
+    mov r13d, r11d
+    xor r14d, r14d
+.line:
+    ; Линейно меняем фон от верхней полосы к нижней.
+    ; Умножаем порог и яркость на общий знаменатель, чтобы обойтись без деления.
+    lea edx, [r9 - 1]
+    imul r13d, edx
+    imul edx, ebx
+    imul r12d, edx, MIN_DIFF
+    sub r13d, r12d
+    inc r13d
+    lea r15d, [r12 + r12 - 2]
+    lea rax, [rsi + rcx]
+    mov edi, r9d
+.row:
+    movzx r12d, byte [rax]
+    imul r12d, edx
+    sub r12d, r13d
+    cmp r12d, r15d
+    seta byte [rax]
+    add r13d, r14d
+    add rax, r8
+    dec edi
+    jnz .row
+    inc ecx
+    cmp ecx, r8d
+    jb .column
     ret
 
 ; Ищем минимальный прямоугольник в осях u = 256x + ky, v = 256y - kx.
@@ -167,6 +253,12 @@ find_photos:
     cmp ecx, r11d
     jb .project
 
+    ; При k = 0 проекции совпадают с осями кадра.
+    test ebx, ebx
+    jnz .area
+    check_edge r12d, r13d, r8d
+    check_edge r14d, r15d, ebp
+.area:
     mov eax, r13d
     sub eax, r12d
     mov edx, r15d
