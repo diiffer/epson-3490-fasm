@@ -114,6 +114,24 @@ def histogram(values):
     return bins
 
 
+def check_ocr(w, h, jobs, rgb):
+    assert len(rgb) == 3*w*h
+    with connect() as sock:
+        sock.sendall(request(w, h, 8, jobs) + rgb)
+        assert receive(sock, 24) == request(w, h, 8, min(h, jobs), size=w*h)
+        actual = receive(sock, w*h)
+    gray = [(77*r + 150*g + 29*b) // 256 for r, g, b in zip(*[iter(rgb)]*3)]
+    # Эталон на отсортированном массиве без гистограммы и таблицы замены.
+    ordered = sorted(gray)
+    skip = len(gray) // 200
+    low, high = ordered[skip], ordered[-1-skip]
+    if high - low >= 16:
+        gray = [min(255, max(0, (v-low)*255 // (high-low))) for v in gray]
+    if sum(v < 128 for v in gray) * 2 > len(gray):
+        gray = [255-v for v in gray]
+    assert actual == bytes(gray)
+
+
 def otsu(bins):
     # Сравниваем межклассовые дисперсии точно, при равенстве берём первый порог.
     n = sum(bins)
@@ -297,7 +315,24 @@ for steps, t in [((14, 0, 0), 1), ((15, 15, 0), 0), ((22, 0, 16), 0), ((23, 0, 0
         assert header.unpack(receive(sock, header.size))[4] == 1
 print("Histogram, Otsu, Sauvola, contrast, kernels and enhanced chains OK")
 
+# Прямой запрос OCR без списка шагов, в том числе кадр шире превью.
+ocr_rgb = b"".join(bytes([x, x + 5, x + 15])*2048 for x in range(25, 205, 20))
+for jobs in (1, 2, 4, 8):
+    check_ocr(2048, 9, jobs, ocr_rgb)
+for values in ([32], [180], [0, 255], [64, 64, 192, 192, 192],
+               [125, 140, 140], [125, 141, 141], [125, 125, 133, 141, 141],
+               [0] + [75]*160 + [162]*38 + [255], [0] + [200]*198 + [255]):
+    check_ocr(len(values), 1, 8, bytes(v for x in values for v in (x, x, x)))
+for op in (6, 7):
+    with connect() as sock:
+        sock.sendall(request(1, 1, op) + bytes([8, 0, 0]))
+        assert header.unpack(receive(sock, header.size))[4] == 1
+print("OCR levels, polarity, narrow ranges and strip boundaries OK")
+
 for packet, code in [
+    (request(1, 1, op=8, t=1), 1), (request(1, 1, op=8, jobs=9), 1),
+    (request(1, 1, op=8, size=1), 1), (request(8192, 8192, op=8), 2),
+    (request(1, 1, op=9), 1),
     (request(1601, 1, op=13), 2), (request(1, 1, op=13, t=1), 1),
     (request(1, 1, magic=b"XXXX"), 1), (request(1, 1, version=1), 1),
     (request(1, 1, t=1), 1), (request(1601, 1, op=10), 2),

@@ -116,6 +116,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var pages = [SheetPage]()
     @Published private(set) var pdfChanged = false
     @Published var showPages = false
+    @Published var showOCR = false
     @Published var selectedPages = Set<UUID>()
     @Published var focusedPage: UUID?
     @Published var pdfNote = "Готово к работе"

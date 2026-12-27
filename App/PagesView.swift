@@ -90,6 +90,7 @@ struct PagesView: View {
                 Label("Страницы", systemImage: "rectangle.grid.2x2").fontWeight(.medium)
                 Text("\(model.pages.count)").foregroundStyle(Graphite.label)
                 Spacer()
+                OCRButton(model: model).disabled(empty)
                 Button { model.openPDF() } label: { Image(systemName: "plus") }
                     .help("Добавить PDF или изображения (⌘O)").keyboardShortcut("o")
                 Menu {

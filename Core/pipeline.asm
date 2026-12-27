@@ -1,4 +1,5 @@
 PIPELINE = 6
+OCR_PREP = 8
 STEP_COUNT = 3
 STEP_BINARY = 2
 STEP_MEDIAN = 3
@@ -92,6 +93,12 @@ run_pipeline:
     jne .run
     mov edi, contrast_lut
     mov esi, stats
+    cmp byte [operation], OCR_PREP
+    jne .contrast
+    mov edx, r13d
+    call build_ocr
+    jmp .run
+.contrast:
     call build_contrast
 .run:
     call run_workers
