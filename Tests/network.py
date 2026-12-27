@@ -122,7 +122,44 @@ def photo_query(w, h, rgb, op, jobs=4):
         return struct.unpack("<%di" % (size//4), receive(sock, size))
 
 
+def check_photo_edges():
+    def frames(w, h, patches, drift=0):
+        area = bytearray(v for y in range(h) for v in [230 - drift*y//(h-1)]*w)
+        for x, y, width, height, gray in patches:
+            for row in range(y, y+height):
+                start = row*w+x
+                area[start:start+width] = bytes([gray])*width
+        rgb = bytes(channel for level in area for channel in [level]*3)
+        result = photo_query(w, h, rgb, 14)
+        return [result[i:i+5] for i in range(1, 1+result[0]*5, 5)]
+
+    def box(x, y, w, h):
+        return (256*x, 256*(x+w-1), 256*y, 256*(y+h-1), 0)
+
+    # Одна строка в полосе замера не должна менять фон всего кадра.
+    pair = [(50, 45, 145, 130, 40), (325, 45, 145, 130, 40)]
+    for row in [4, 395]:
+        streak = [(0, row, 620, 1, 140)]
+        assert not frames(620, 400, streak)
+        assert frames(620, 400, streak+pair) == [box(*p[:4]) for p in pair]
+
+    # Перекрыты обе полосы. Между снимками остаётся видимый фон.
+    pair = [(60, 0, 360, 195, 40), (60, 285, 360, 195, 40)]
+    assert frames(480, 480, pair) == [box(*p[:4]) for p in pair]
+    for y in [0, 295]:
+        assert frames(480, 480, [(100, y, 280, 185, 200)]) == [box(100, y, 280, 185)]
+
+    # Кромка в 1/24 ширины или высоты отсекается с обеих сторон.
+    for pos in [0, 460]:
+        assert not frames(480, 480, [(pos, 90, 20, 300, 30)])
+        assert not frames(480, 480, [(90, pos, 300, 20, 30)])
+    assert not frames(480, 480, [], drift=54)
+    assert not frames(480, 480, [(0, 0, 12, 480, 45), (468, 0, 12, 480, 45)])
+    print("Photo sampling, opposing prints, gradient and edge symmetry OK")
+
+
 def check_photos():
+    check_photo_edges()
     w, h = 620, 400
     rgb = bytearray([247]) * (3*w*h)
     photos = [(145, 150, 210, 144, 0), (450, 225, 180, 260, 8)]
@@ -147,7 +184,30 @@ def check_photos():
         assert abs((top+bottom)/2 - 256*cy + k*cx) < 300
     assert photo_query(w, h, rgb, 14, 1) == result
     assert photo_query(w, h, bytes(255-v for v in rgb), 14, 8) == result
+    # У Epson тёмная кромка слева, засветка справа и плавный перепад по высоте.
+    # Углы дают уровень около 155, хотя фон в середине намного светлее.
+    def platen(x, y):
+        if x < 18:
+            return 55 if y < 25 or y >= h-25 else 32
+        if x == w-1:
+            return 255
+        return 221 + 32*x//w - 23*y//h
+
+    bed = bytes(v for y in range(h) for x in range(w) for v in [platen(x, y)]*3)
+    assert not any(photo_query(w, h, bed, 14))
+    pair = bytearray(bed)
+    for i in range(0, len(rgb), 3):
+        if rgb[i+1] == 110:
+            pair[i:i+3] = rgb[i:i+3]
+    assert photo_query(w, h, pair, 14) == result
+    assert photo_query(w, h, bytes(255-v for v in pair), 14, 8) == result
+    # Один снимок доходит до верхнего края. Вторая полоса осталась свободной.
+    top = bytearray(v for y in range(120) for x in range(100)
+                    for v in [40 if 20 <= x < 80 and y < 70 else 230]*3)
+    top[:3] = top[-300:-297] = bytes([55])*3
+    assert photo_query(100, 120, top, 14)[:6] == (1, 20*256, 79*256, 0, 69*256, 0)
     assert not any(photo_query(1, 1, bytes(3), 14))
+    assert not any(photo_query(1600, 3, bytes(1600*3*3), 14))
     assert not any(photo_query(1600, 40, bytes(1600*40*3), 14))
     # Много отдельных пятен. Ответ ограничен 16 рамками, крайние точки не замыкают соседние строки.
     grid = bytes(v for y in range(160) for x in range(160)
