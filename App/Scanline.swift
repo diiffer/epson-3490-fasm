@@ -93,6 +93,7 @@ struct Studio: View {
         .padding(6).background(Graphite.base)
         .background(TabKeys(model: model, scanner: scanner))
         .preferredColorScheme(.dark).tint(accent)
+        .sheet(isPresented: $model.showOCR) { OCRPanel(model: model) }
         .onReceive(scanner.presses) { key in
             guard !busy, !model.cropping, !model.showPages, model.error == nil,
                   pressed == nil, NSApp.modalWindow == nil,

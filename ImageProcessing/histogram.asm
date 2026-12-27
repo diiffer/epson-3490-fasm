@@ -1,9 +1,12 @@
 format elf64
 public build_histogram
 public build_contrast
+public build_ocr
 
 BINS = 256
 OTSU = BINS * 4
+OCR_TAIL = 200
+OCR_MIN_RANGE = 16
 
 STEP_OTSU = 14
 STEP_CONTRAST = 15
@@ -181,26 +184,43 @@ build_histogram:
 
 ; rdi — таблица замены, rsi — непустая гистограмма
 build_contrast:
+    xor edx, edx            ; обычный контраст без отсечения и инверсии
+
+; Для OCR edx — число пикселей. Отбрасываем по 0,5% с каждого края.
+build_ocr:
+    mov r11d, edx
+    mov eax, edx
+    xor edx, edx
+    mov ecx, OCR_TAIL
+    div ecx
+    mov r10d, eax
     xor r8d, r8d
 .low:
-    cmp dword [rsi + r8*4], 0
-    jne .high_start
+    sub eax, [rsi + r8*4]
+    jc .high_start
     inc r8d
     jmp .low
 .high_start:
+    mov eax, r10d
     mov r9d, BINS - 1
 .high:
-    cmp dword [rsi + r9*4], 0
-    jne .range
+    sub eax, [rsi + r9*4]
+    jc .range
     dec r9d
     jmp .high
 .range:
     sub r9d, r8d
-    jnz .fill
-    xor r8d, r8d            ; однородный кадр оставляем без изменений
+    jz .identity
+    test r11d, r11d
+    jz .fill
+    cmp r9d, OCR_MIN_RANGE
+    jae .fill
+.identity:
+    xor r8d, r8d            ; не растягиваем шум почти однородной страницы
     mov r9d, 255
 .fill:
     xor ecx, ecx
+    xor r10d, r10d          ; число тёмных пикселей после коррекции
 .next:
     mov eax, ecx
     sub eax, r8d
@@ -212,8 +232,23 @@ build_contrast:
     imul eax, 255
     xor edx, edx
     div r9d
+    cmp eax, 128
+    jae .store
+    add r10d, [rsi + rcx*4]
+.store:
     mov [rdi + rcx], al
     inc ecx
     cmp ecx, BINS
     jb .next
+
+    test r11d, r11d
+    jz .done
+    add r10d, r10d
+    cmp r10d, r11d
+    jbe .done
+.invert:
+    not byte [rdi + rcx - 1]
+    dec ecx
+    jnz .invert
+.done:
     ret

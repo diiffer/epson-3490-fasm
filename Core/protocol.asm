@@ -48,9 +48,14 @@ handle_request:
     je .size
     cmp byte [operation], PIPELINE
     je .size
-    cmp byte [operation], STEP_PAPER
+    mov al, STEP_CONTRAST
+    cmp byte [operation], OCR_PREP
+    je .one_step
+    mov al, STEP_PAPER
+    cmp byte [operation], al
     jne .single
-    mov byte [steps], STEP_PAPER
+.one_step:
+    mov [steps], al
     mov word [steps + 1], 0
     jmp .size
 .single:
@@ -155,6 +160,8 @@ handle_request:
     jmp .chain
 .filter:
     cmp byte [operation], PIPELINE
+    je .chain
+    cmp byte [operation], OCR_PREP
     je .chain
     cmp byte [operation], STEP_PAPER
     jne .gray

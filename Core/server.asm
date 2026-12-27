@@ -2,6 +2,7 @@ format elf64
 public _start
 extrn build_histogram
 extrn build_contrast
+extrn build_ocr
 extrn local_filter
 extrn is_blank
 extrn find_slope

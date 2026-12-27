@@ -91,12 +91,35 @@ final class ScanRequest {
     private let lock = NSLock()
     private var socketFD: Int32 = -1
     private var cancelled = false
+    private var onCancel: (() -> Void)?
 
     func cancel() {
         lock.lock()
         cancelled = true
         if socketFD >= 0 { shutdown(socketFD, SHUT_RDWR) }
+        let action = onCancel
+        onCancel = nil
         lock.unlock()
+        action?()
+    }
+
+    // Vision обрабатывает запрос синхронно. Отмену вызываем вне блокировки.
+    func withCancellation(_ action: @escaping () -> Void, perform work: () throws -> Void) throws {
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            throw CancellationError()
+        }
+        onCancel = action
+        lock.unlock()
+        defer {
+            lock.lock()
+            onCancel = nil
+            lock.unlock()
+        }
+        do { try work() }
+        catch { try check(); throw error }
+        try check()
     }
 
     func check() throws {
@@ -108,7 +131,7 @@ final class ScanRequest {
     func process(_ rgb: Data, width w: Int, height h: Int, jobs: UInt8,
                  threshold: UInt8?, median: Bool, session: ScanSession,
                  analysis: Analysis? = nil, paper: Bool = false, pipeline: [FilterStep]? = nil,
-                 batch: Bool = false) throws -> Data {
+                 batch: Bool = false, ocr: Bool = false) throws -> Data {
         guard w > 0, h > 0, w <= limit / 3 / h, rgb.count == w*h*3,
               (1...8).contains(jobs) else { throw Failure("Недопустимый размер кадра или число процессов") }
         guard session.token.count == 32, analysis == nil || max(w, h) <= 1600 else {
@@ -117,17 +140,17 @@ final class ScanRequest {
         try check()
         let operation: UInt8
         if let pipeline {
-            guard analysis == nil, !paper, !median, pipeline.count <= FilterStep.maxCount,
+            guard analysis == nil, !paper, !median, !ocr, pipeline.count <= FilterStep.maxCount,
                   batch || !pipeline.isEmpty,
                   Set(pipeline).count == pipeline.count, pipeline.contains(.binary) == (threshold != nil) else {
                 throw Failure("Проверь порядок фильтров и порог бинаризации")
             }
             operation = batch ? 7 : 6
         } else {
-            guard !batch, [threshold != nil, median, analysis != nil, paper].filter({ $0 }).count <= 1 else {
+            guard !batch, [threshold != nil, median, analysis != nil, paper, ocr].filter({ $0 }).count <= 1 else {
                 throw Failure("Для нескольких фильтров выбери цепочку")
             }
-            operation = analysis?.rawValue ?? (paper ? 5 : median ? 3 : threshold == nil ? 1 : 2)
+            operation = analysis?.rawValue ?? (ocr ? 8 : paper ? 5 : median ? 3 : threshold == nil ? 1 : 2)
         }
         var request = Data("SCAN".utf8)
         request.append(contentsOf: [2, operation, jobs, threshold ?? 0])
@@ -156,7 +179,7 @@ final class ScanRequest {
         try sendAll(fd, request)
         try sendAll(fd, rgb)
         // Сервер отводит до 45 секунд на все проходы. Допускаем задержку relay.
-        if pipeline != nil {
+        if pipeline != nil || ocr {
             var timeout = timeval(tv_sec: 50, tv_usec: 0)
             let size = socklen_t(MemoryLayout<timeval>.size)
             guard setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, size) == 0 else {
@@ -164,7 +187,7 @@ final class ScanRequest {
             }
         }
         let response = try receive(fd, 24)
-        if pipeline != nil { try configureChannel(fd) }
+        if pipeline != nil || ocr { try configureChannel(fd) }
         guard response.prefix(6) == request.prefix(6), response[8..<20] == request[8..<20] else {
             throw Failure("Ответ не соответствует заданию")
         }

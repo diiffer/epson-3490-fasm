@@ -5,7 +5,7 @@ struct EditingBar: View {
     @State private var showColor = false
 
     var body: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 10) {
             if model.cropping {
                 Text("Выдели область на снимке").font(.callout)
                 Spacer()
@@ -36,6 +36,7 @@ struct EditingBar: View {
                 Button { model.apply(Edits()) } label: { Text("Сбросить") }
                     .disabled(model.edits == Edits()).help("Вернуть исходный снимок")
                 Spacer()
+                OCRButton(model: model)
             }
         }.buttonStyle(.plain).foregroundStyle(Graphite.label).padding(.horizontal, 18).frame(height: 42)
         .background(Graphite.panel)
