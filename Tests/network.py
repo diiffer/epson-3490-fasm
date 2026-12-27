@@ -114,6 +114,52 @@ def histogram(values):
     return bins
 
 
+def photo_query(w, h, rgb, op, jobs=4):
+    size = 324 if op == 14 else 3072
+    with connect() as sock:
+        sock.sendall(request(w, h, op, jobs) + rgb)
+        assert receive(sock, 24) == request(w, h, op, min(jobs, h), size=size)
+        return struct.unpack("<%di" % (size//4), receive(sock, size))
+
+
+def check_photos():
+    w, h = 620, 400
+    rgb = bytearray([247]) * (3*w*h)
+    photos = [(145, 150, 210, 144, 0), (450, 225, 180, 260, 8)]
+    for cx, cy, width, height, angle in photos:
+        a = math.radians(angle)
+        for y in range(h):
+            for x in range(w):
+                u = (x-cx)*math.cos(a) + (y-cy)*math.sin(a)
+                v = (y-cy)*math.cos(a) - (x-cx)*math.sin(a)
+                if abs(u) <= width/2 and abs(v) <= height/2:
+                    i = (y*w+x)*3
+                    rgb[i:i+3] = bytes([50+x%61, 110, 150+y%53])
+    rgb[3:6] = bytes(3)
+    result = photo_query(w, h, rgb, 14)
+    assert result[0] == 2 and not any(result[11:]), result[:11]
+    for i, (cx, cy, width, height, angle) in enumerate(photos):
+        left, right, top, bottom, k = result[1+i*5:6+i*5]
+        length = math.hypot(256, k)
+        assert abs(math.degrees(math.atan(k/256)) - angle) < 0.4
+        assert abs((right-left)/length - width) < 2 and abs((bottom-top)/length - height) < 2
+        assert abs((left+right)/2 - 256*cx - k*cy) < 300
+        assert abs((top+bottom)/2 - 256*cy + k*cx) < 300
+    assert photo_query(w, h, rgb, 14, 1) == result
+    assert photo_query(w, h, bytes(255-v for v in rgb), 14, 8) == result
+    assert not any(photo_query(1, 1, bytes(3), 14))
+    assert not any(photo_query(1600, 40, bytes(1600*40*3), 14))
+    # Много отдельных пятен. Ответ ограничен 16 рамками, крайние точки не замыкают соседние строки.
+    grid = bytes(v for y in range(160) for x in range(160)
+                 for v in [255 if x%32 < 5 or y%32 < 5 else 0]*3)
+    assert photo_query(160, 160, grid, 14)[0] == 16
+    assert photo_query(w, h, rgb, 15) == tuple(n for c in range(3) for n in histogram(rgb[c::3]))
+    print("Photo rotation, bounds, RGB histograms and empty platen OK")
+
+
+check_photos()
+
+
 def check_ocr(w, h, jobs, rgb):
     assert len(rgb) == 3*w*h
     with connect() as sock:
@@ -333,6 +379,7 @@ for packet, code in [
     (request(1, 1, op=8, t=1), 1), (request(1, 1, op=8, jobs=9), 1),
     (request(1, 1, op=8, size=1), 1), (request(8192, 8192, op=8), 2),
     (request(1, 1, op=9), 1),
+    (request(1601, 1, op=14), 2), (request(1, 1601, op=15), 2),
     (request(1601, 1, op=13), 2), (request(1, 1, op=13, t=1), 1),
     (request(1, 1, magic=b"XXXX"), 1), (request(1, 1, version=1), 1),
     (request(1, 1, t=1), 1), (request(1601, 1, op=10), 2),

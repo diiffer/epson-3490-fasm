@@ -206,7 +206,8 @@ private struct BatchRow: View {
             } else {
                 Text(item.detail).font(.caption).foregroundStyle(.orange).frame(maxWidth: 200)
             }
-            Text(item.destination == nil ? "PDF" : "PNG").font(.caption.monospaced()).foregroundStyle(Graphite.label)
+            Text(item.photo?.format.rawValue ?? (item.destination == nil ? "PDF" : "PNG"))
+                .font(.caption.monospaced()).foregroundStyle(Graphite.label)
             Text(item.status.rawValue).frame(width: 92, alignment: .trailing)
             Group {
                 if item.canRetry {

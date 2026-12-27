@@ -94,6 +94,9 @@ struct Studio: View {
         .background(TabKeys(model: model, scanner: scanner))
         .preferredColorScheme(.dark).tint(accent)
         .sheet(isPresented: $model.showOCR) { OCRPanel(model: model) }
+        .sheet(isPresented: $model.showPhotos) {
+            if let source = model.source { PhotoPanel(model: model, source: source) }
+        }
         .onReceive(scanner.presses) { key in
             guard !busy, !model.cropping, !model.showPages, model.error == nil,
                   pressed == nil, NSApp.modalWindow == nil,
@@ -266,6 +269,11 @@ struct Studio: View {
 
     private var documentBox: some View {
         HStack {
+            Button { model.showPhotos = true } label: {
+                Label("Фото", systemImage: "photo.on.rectangle").frame(maxWidth: .infinity)
+            }.buttonStyle(PanelButton()).disabled(model.source == nil || model.showingBed)
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .help("Разделить фотографии с общего снимка (⇧⌘P)")
             Button(action: model.addPage) {
                 Label(model.pages.isEmpty ? "В PDF" : "В PDF · \(model.pages.count)", systemImage: "doc.badge.plus").frame(maxWidth: .infinity)
             }.buttonStyle(PanelButton()).disabled(model.source == nil || model.showingBed).keyboardShortcut("d")

@@ -8,6 +8,8 @@ extrn is_blank
 extrn find_slope
 extrn clean_paper
 extrn find_bounds
+extrn find_photos
+extrn rgb_histogram
 extrn grayscale
 extrn threshold
 SERVER = 1
