@@ -1,6 +1,19 @@
 import Foundation
 import CoreGraphics
 import ImageIO
+import UniformTypeIdentifiers
+
+enum PhotoFormat: String, CaseIterable {
+    case tiff = "TIFF", jpeg = "JPEG", png = "PNG"
+    var fileExtension: String { self == .jpeg ? "jpg" : rawValue.lowercased() }
+    var type: UTType {
+        switch self {
+        case .jpeg: return .jpeg
+        case .tiff: return .tiff
+        case .png: return .png
+        }
+    }
+}
 
 struct Frame {
     let image: CGImage
@@ -72,18 +85,23 @@ struct Frame {
         return Frame(image: cg, dpi: dpi)
     }
 
-    func save(_ url: URL) throws {
-        let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else {
-            throw Failure("Не удалось создать PNG")
+    func save(_ url: URL, format: PhotoFormat = .png) throws {
+        guard url.isFileURL, !FileManager.default.fileExists(atPath: url.path) else {
+            throw Failure("Файл уже существует. Выбери другое имя.")
         }
-        CGImageDestinationAddImage(dest, image, [kCGImagePropertyDPIWidth: dpi,
-                                                kCGImagePropertyDPIHeight: dpi] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { throw Failure("Не удалось записать PNG") }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, format.type.identifier as CFString, 1, nil) else {
+            throw Failure("Не удалось создать \(format.rawValue)")
+        }
+        var properties: [CFString: Any] = [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi]
+        if format == .jpeg { properties[kCGImageDestinationLossyCompressionQuality] = 0.94 }
+        if format == .tiff { properties[kCGImagePropertyTIFFDictionary] = [kCGImagePropertyTIFFCompression: 5] }
+        CGImageDestinationAddImage(dest, image, properties as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { throw Failure("Не удалось записать \(format.rawValue)") }
         let folder = url.deletingLastPathComponent()
         let capacity = try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
         if let capacity, capacity < data.length { throw Failure("На диске недостаточно места") }
-        let tmp = folder.appendingPathComponent(".\(UUID().uuidString).png")
+        let tmp = folder.appendingPathComponent(".\(UUID().uuidString)." + format.fileExtension)
         defer { try? FileManager.default.removeItem(at: tmp) }
         try (data as Data).write(to: tmp, options: .withoutOverwriting)
         try FileManager.default.moveItem(at: tmp, to: url)

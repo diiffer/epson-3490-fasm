@@ -1,5 +1,6 @@
 format elf64
 public find_bounds
+public corner_level
 
 MAX_SIDE = 1600
 MIN_DIFF = 18
@@ -19,38 +20,7 @@ find_bounds:
     mov ecx, edx
     rep stosd
 
-    ; Берём среднее двух центральных значений яркости углов
-    mov eax, r9d
-    dec eax
-    imul eax, r8d
-    mov dl, [rsi]
-    mov [corners], dl
-    mov dl, [rsi + r8 - 1]
-    mov [corners + 1], dl
-    lea rdx, [rsi + rax]
-    mov al, [rdx]
-    mov [corners + 2], al
-    mov al, [rdx + r8 - 1]
-    mov [corners + 3], al
-    mov ecx, 3
-.sort:
-    xor edx, edx
-.pair:
-    mov ax, word [corners + rdx]
-    cmp al, ah
-    jbe .next
-    xchg al, ah
-    mov word [corners + rdx], ax
-.next:
-    inc edx
-    cmp edx, ecx
-    jb .pair
-    loop .sort
-    movzx r11d, byte [corners + 1]
-    movzx eax, byte [corners + 2]
-    add r11d, eax
-    shr r11d, 1
-
+    call corner_level
     mov [r10], r8d
     mov [r10 + 4], r9d
     mov qword [r10 + 8], 0
@@ -107,4 +77,39 @@ find_bounds:
     inc ecx
     cmp ecx, r8d
     jb .col
+    ret
+
+; rsi — Gray8, r8d и r9d — размеры, r11d — яркость фона
+corner_level:
+    ; Берём среднее двух центральных значений яркости углов
+    mov eax, r9d
+    dec eax
+    imul eax, r8d
+    mov dl, [rsi]
+    mov [corners], dl
+    mov dl, [rsi + r8 - 1]
+    mov [corners + 1], dl
+    lea rdx, [rsi + rax]
+    mov al, [rdx]
+    mov [corners + 2], al
+    mov al, [rdx + r8 - 1]
+    mov [corners + 3], al
+    mov ecx, 3
+.sort:
+    xor edx, edx
+.pair:
+    mov ax, word [corners + rdx]
+    cmp al, ah
+    jbe .next
+    xchg al, ah
+    mov word [corners + rdx], ax
+.next:
+    inc edx
+    cmp edx, ecx
+    jb .pair
+    loop .sort
+    movzx r11d, byte [corners + 1]
+    movzx eax, byte [corners + 2]
+    add r11d, eax
+    shr r11d, 1
     ret

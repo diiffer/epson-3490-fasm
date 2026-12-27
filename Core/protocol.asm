@@ -1,4 +1,8 @@
 HEADER_SIZE = 24
+PHOTOS = 14
+RGB_INFO = 15
+PHOTO_BYTES = (1 + 16 * 5) * 4
+RGB_BYTES = 3 * 256 * 4
 MAX_INPUT = 128 * 1024 * 1024
 TIMEOUT_MS = 5000
 
@@ -14,6 +18,7 @@ section '.bss' writable
     length_bytes rd 1
     map_size rq 1
     result rd 8
+    photo_data rb RGB_BYTES
     reply_ptr rq 1
 
 section '.text' executable
@@ -37,6 +42,10 @@ handle_request:
 .mode:
     mov dword [level], -1
     cmp byte [operation], BATCH
+    je .size
+    cmp byte [operation], PHOTOS
+    je .size
+    cmp byte [operation], RGB_INFO
     je .size
     cmp byte [operation], HISTOGRAM
     je .size
@@ -175,6 +184,10 @@ handle_request:
     mov [reply_ptr], rsi
     cmp byte [operation], 10
     jb .reply
+    cmp byte [operation], PHOTOS
+    je .photos
+    cmp byte [operation], RGB_INFO
+    je .rgb
     cmp byte [operation], HISTOGRAM
     jne .geometry
     mov edi, stats
@@ -183,6 +196,22 @@ handle_request:
     mov [suggestion], eax
     mov qword [reply_ptr], stats
     mov r13d, STATS_SIZE
+    jmp .reply
+.photos:
+    mov edi, photo_data
+    mov edx, [cols]
+    mov ecx, [rows]
+    call find_photos
+    mov qword [reply_ptr], photo_data
+    mov r13d, PHOTO_BYTES
+    jmp .reply
+.rgb:
+    mov edi, photo_data
+    mov rsi, [pixels]
+    mov edx, r13d
+    call rgb_histogram
+    mov qword [reply_ptr], photo_data
+    mov r13d, RGB_BYTES
     jmp .reply
 .geometry:
     mov edi, result

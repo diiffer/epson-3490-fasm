@@ -78,12 +78,16 @@ final class ScanRequest {
         case deskew = 11
         case page = 12
         case histogram = 13
+        case photos = 14
+        case rgb = 15
 
         var replySize: Int {
             switch self {
             case .bounds, .deskew: return 16
             case .page: return 24
             case .histogram: return 258 * 4
+            case .photos: return (1 + 16 * 5) * 4
+            case .rgb: return 768 * 4
             }
         }
     }

@@ -28,6 +28,7 @@ struct BatchItem: Identifiable {
     let jobs: UInt8
     let destination: URL?
     var options: BatchOptions
+    var photo: PhotoExport?
     var status = Status.waiting
     var detail = ""
     var pageSource: UUID?
@@ -35,13 +36,15 @@ struct BatchItem: Identifiable {
 
     var canRetry: Bool { status == .failed || status == .blank || status == .cancelled }
     var recipe: String {
-        steps.isEmpty ? "Серый" : steps.map(\.shortName).joined(separator: " → ")
+        if let photo { return photo.amount > 0 ? "Фото · восстановление цвета" : "Фото · RGB" }
+        return steps.isEmpty ? "Серый" : steps.map(\.shortName).joined(separator: " → ")
     }
 
     enum ResultPage {
         case blank
         case page(SheetPage)
         case png(URL)
+        case photo(URL, Frame?)
     }
 
     private func prepare(_ source: Frame, job: ScanRequest, session: ScanSession) throws -> Frame? {
@@ -74,6 +77,12 @@ struct BatchItem: Identifiable {
     func run(frame: Frame?, job: ScanRequest, backend: Backend, draft: PDFDraft) throws -> ResultPage {
         try job.check()
         let input = try frame ?? Frame.load(url)
+        if let photo, let destination {
+            let output = try photo.render(input, backend: backend, job: job, jobs: jobs)
+            try job.check()
+            try output.save(destination, format: photo.format)
+            return .photo(destination, photo.openTab ? try? Frame.load(destination) : nil)
+        }
         let session = try backend.start(job)
         guard let source = try prepare(input, job: job, session: session) else { return .blank }
         try job.check()
@@ -142,6 +151,31 @@ extension Workspace {
         }
         showBatch = true
         guard !running else { return }
+        batchPaused = false
+        nextPage()
+    }
+
+    func enqueuePhotos(_ boxes: [PhotoBox], amount: Double, format: PhotoFormat, openTabs: Bool, folder: URL) {
+        guard task == nil, !batchActive, !cropping, let tab = active else { return }
+        let chosen = boxes.filter(\.included)
+        guard !chosen.isEmpty else { return }
+        let pixels = chosen.reduce(0.0) { $0 + $1.size.width.rounded() * $1.size.height.rounded() }
+        guard !openTabs || pixels * 4 <= 512 * 1024 * 1024 else {
+            error = "Для вкладок потребуется больше 512 МиБ. Сними флажок «Открыть во вкладках» или выбери меньше фото."
+            return
+        }
+        let urls = chosen.indices.map { folder.appendingPathComponent(String(format: "Photo-%04d.", $0+1) + format.fileExtension) }
+        guard !urls.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+            error = "В папке уже есть файлы с такими именами. Выбери другую папку."
+            return
+        }
+        for (box, url) in zip(chosen, urls) {
+            let photo = PhotoExport(box: box, amount: amount, format: format, openTab: openTabs)
+            batch.append(BatchItem(number: batch.count+1, url: tab.url, tabID: tab.id, edits: tab.edits,
+                                   steps: [], threshold: nil, jobs: UInt8(jobs), destination: url,
+                                   options: BatchOptions(), photo: photo))
+        }
+        showBatch = true
         batchPaused = false
         nextPage()
     }
@@ -218,6 +252,11 @@ extension Workspace {
                     case .blank:
                         self.batch[i].status = .blank
                     case .png(let url):
+                        self.lastFile = url
+                        self.batch[i].status = .done
+                    case .photo(let url, let frame):
+                        if let frame { self.openPhoto(url, frame: frame) }
+                        else if item.photo?.openTab == true { self.batch[i].detail = "Сохранено, не удалось открыть" }
                         self.lastFile = url
                         self.batch[i].status = .done
                     case .page(let page):

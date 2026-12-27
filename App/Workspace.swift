@@ -117,6 +117,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var pdfChanged = false
     @Published var showPages = false
     @Published var showOCR = false
+    @Published var showPhotos = false
     @Published var selectedPages = Set<UUID>()
     @Published var focusedPage: UUID?
     @Published var pdfNote = "Готово к работе"
@@ -473,6 +474,13 @@ final class Workspace: ObservableObject {
         if tabs[i].lastFile == old { tabs[i].lastFile = url }
         if lastFile == old { lastFile = url }
         note = "Файл переименован"
+    }
+
+    func openPhoto(_ url: URL, frame: Frame) {
+        let tab = ScanTab(url: url, frame: frame)
+        tabs.append(tab)
+        activeID = tab.id
+        showingBed = false
     }
 
     func load(_ urls: [URL], button: EpsonButton? = nil) {
