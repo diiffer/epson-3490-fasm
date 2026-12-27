@@ -14,6 +14,8 @@ EDGE_PART = 24
 
 section '.bss' writable
     points rd MAX_SIDE * MAX_SIDE
+    upper rb MAX_SIDE
+    lower rb MAX_SIDE
     best_area rq 1
     best rd 5
 
@@ -53,6 +55,7 @@ macro check_edge lo, hi, side {
     imul edx, hi, EDGE_PART
     cmp edx, eax
     jb .return
+    sub eax, SCALE
     sub eax, lo
     imul eax, EDGE_PART
     imul edx, side, SCALE
@@ -75,7 +78,7 @@ find_photos:
     mov ecx, 1 + LIMIT * 5
     rep stosd
     mov rdi, rdx
-    cmp r9d, 4
+    cmp r9d, 8
     jb .done
     push rdi
     call corner_level
@@ -146,46 +149,57 @@ find_photos:
     ret
 
 ; rsi — Gray8, r8d и r9d — размеры, r11d — запасной уровень фона.
-; В каждом столбце берём две полосы с отступом от кромки стекла.
 .mask:
     mov ebx, r9d
     shr ebx, 7
     jnz .start
     inc ebx
 .start:
-    imul r11d, ebx
-    mov r10d, r9d
-    dec r10d
-    imul r10d, r8d
-    xor ecx, ecx
-.column:
     mov eax, ebx
     imul eax, r8d
-    lea rdx, [rsi + rcx]
-    lea r12, [rdx + rax]
-    add rdx, r10
-    sub rdx, rax
-    xor r13d, r13d
-    xor r14d, r14d
-    mov r15d, ebx
+    lea r12, [rsi + rax]
+    lea edx, [r9 - 1]
+    imul edx, r8d
+    sub edx, eax
+    push rdx
+    cmp ebx, 3
+    jae .sample
+    mov ebx, 3
 .sample:
-    movzx eax, byte [r12]
-    add r13d, eax
-    movzx eax, byte [rdx]
-    add r14d, eax
-    add r12, r8
-    sub rdx, r8
-    dec r15d
-    jnz .sample
+    mov edi, upper
+    mov r10, r8
+    call .band
+    pop r12
+    add r12, rsi
+    mov edi, lower
+    neg r10
+    call .band
 
+    ; Общий перепад освещения не считаем следом отпечатка на одной полосе.
+    xor eax, eax
+    xor ecx, ecx
+.drift:
+    movzx edx, byte [lower + rcx]
+    add eax, edx
+    movzx edx, byte [upper + rcx]
+    sub eax, edx
+    inc ecx
+    cmp ecx, r8d
+    jb .drift
+    cdq
+    idiv r8d
+    mov ebx, eax
+    xor ecx, ecx
+.column:
+    movzx r13d, byte [upper + rcx]
+    movzx r14d, byte [lower + rcx]
     ; Если одна полоса попала на снимок, берём фон последнего надёжного столбца.
     sub r14d, r13d
-    imul eax, ebx, MAX_DRIFT
-    cmp r14d, eax
-    jg .fallback
-    neg eax
-    cmp r14d, eax
-    jl .fallback
+    mov eax, r14d
+    sub eax, ebx
+    add eax, MAX_DRIFT
+    cmp eax, 2 * MAX_DRIFT
+    ja .fallback
     lea r11d, [r14 + r13*2]
     shr r11d, 1
     jmp .line
@@ -197,7 +211,6 @@ find_photos:
     ; Умножаем порог и яркость на общий знаменатель, чтобы обойтись без деления.
     lea edx, [r9 - 1]
     imul r13d, edx
-    imul edx, ebx
     imul r12d, edx, MIN_DIFF
     sub r13d, r12d
     inc r13d
@@ -217,6 +230,93 @@ find_photos:
     inc ecx
     cmp ecx, r8d
     jb .column
+    ret
+
+; r12 — начало полосы, r10 — шаг по строкам, ebx — высота, rdi — профиль.
+; Убираем минимум и максимум, чтобы одна грязная строка не меняла фон.
+.band:
+    xor ecx, ecx
+.band_col:
+    lea r14, [r12 + rcx]
+    mov r15d, ebx
+    mov ebp, 255
+    xor edx, edx
+    xor eax, eax
+.sample_row:
+    movzx r13d, byte [r14]
+    add eax, r13d
+    cmp r13d, ebp
+    cmovb ebp, r13d
+    cmp r13d, edx
+    cmova edx, r13d
+    add r14, r10
+    dec r15d
+    jnz .sample_row
+    sub eax, ebp
+    sub eax, edx
+    lea ebp, [rbx - 2]
+    mov edx, ebp
+    shr edx, 1
+    add eax, edx
+    xor edx, edx
+    div ebp
+    mov [rdi + rcx], al
+    inc ecx
+    cmp ecx, r8d
+    jb .band_col
+
+    ; Снимок может перекрывать обе полосы. Ищем резкий скачок яркости
+    ; и возврат к фону, затем восстанавливаем закрытый участок по соседям.
+    mov ecx, 1
+.next_col:
+    cmp ecx, r8d
+    jae .band_done
+    movzx ebp, byte [rdi + rcx - 1]
+    mov r14d, ecx
+.find_end:
+    movzx eax, byte [rdi + r14]
+    sub eax, ebp
+    add eax, MIN_DIFF - 1
+    cmp eax, 2 * MIN_DIFF - 2
+    jbe .found
+    inc r14d
+    cmp r14d, r8d
+    jb .find_end
+    jmp .advance_col
+.found:
+    cmp ecx, r14d
+    je .advance_col
+    ; Одинаковые тёмные кромки с двух сторон не задают фон между ними.
+    imul eax, ecx, EDGE_PART
+    cmp eax, r8d
+    ja .fill
+    mov eax, r8d
+    sub eax, r14d
+    imul eax, EDGE_PART
+    cmp eax, r8d
+    jbe .advance_col
+.fill:
+    movzx r15d, byte [rdi + r14]
+    sub r15d, ebp
+    lea r13d, [r14 + 1]
+    sub r13d, ecx
+    imul ebp, r13d
+    mov eax, r13d
+    shr eax, 1
+    add ebp, eax
+.fill_gap:
+    add ebp, r15d
+    mov eax, ebp
+    xor edx, edx
+    div r13d
+    mov [rdi + rcx], al
+    inc ecx
+    cmp ecx, r14d
+    jb .fill_gap
+.advance_col:
+    inc ecx
+    jmp .next_col
+.band_done:
     ret
 
 ; Ищем минимальный прямоугольник в осях u = 256x + ky, v = 256y - kx.

@@ -122,7 +122,44 @@ def photo_query(w, h, rgb, op, jobs=4):
         return struct.unpack("<%di" % (size//4), receive(sock, size))
 
 
+def check_photo_edges():
+    def frames(w, h, patches, drift=0):
+        area = bytearray(v for y in range(h) for v in [230 - drift*y//(h-1)]*w)
+        for x, y, width, height, gray in patches:
+            for row in range(y, y+height):
+                start = row*w+x
+                area[start:start+width] = bytes([gray])*width
+        rgb = bytes(channel for level in area for channel in [level]*3)
+        result = photo_query(w, h, rgb, 14)
+        return [result[i:i+5] for i in range(1, 1+result[0]*5, 5)]
+
+    def box(x, y, w, h):
+        return (256*x, 256*(x+w-1), 256*y, 256*(y+h-1), 0)
+
+    # Одна строка в полосе замера не должна менять фон всего кадра.
+    pair = [(50, 45, 145, 130, 40), (325, 45, 145, 130, 40)]
+    for row in [4, 395]:
+        streak = [(0, row, 620, 1, 140)]
+        assert not frames(620, 400, streak)
+        assert frames(620, 400, streak+pair) == [box(*p[:4]) for p in pair]
+
+    # Перекрыты обе полосы. Между снимками остаётся видимый фон.
+    pair = [(60, 0, 360, 195, 40), (60, 285, 360, 195, 40)]
+    assert frames(480, 480, pair) == [box(*p[:4]) for p in pair]
+    for y in [0, 295]:
+        assert frames(480, 480, [(100, y, 280, 185, 200)]) == [box(100, y, 280, 185)]
+
+    # Кромка в 1/24 ширины или высоты отсекается с обеих сторон.
+    for pos in [0, 460]:
+        assert not frames(480, 480, [(pos, 90, 20, 300, 30)])
+        assert not frames(480, 480, [(90, pos, 300, 20, 30)])
+    assert not frames(480, 480, [], drift=54)
+    assert not frames(480, 480, [(0, 0, 12, 480, 45), (468, 0, 12, 480, 45)])
+    print("Photo sampling, opposing prints, gradient and edge symmetry OK")
+
+
 def check_photos():
+    check_photo_edges()
     w, h = 620, 400
     rgb = bytearray([247]) * (3*w*h)
     photos = [(145, 150, 210, 144, 0), (450, 225, 180, 260, 8)]
