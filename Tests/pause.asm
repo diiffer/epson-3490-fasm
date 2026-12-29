@@ -3,6 +3,7 @@ if defined PIPE_TEST
 public threshold
 else
 public grayscale
+public grayscale16
 end if
 
 section '.text' executable
@@ -11,6 +12,7 @@ if defined PIPE_TEST
 threshold:
 else
 grayscale:
+grayscale16:
 end if
     mov eax, 34
     syscall

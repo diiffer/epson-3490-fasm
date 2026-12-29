@@ -21,9 +21,18 @@ struct Frame {
     var w: Int { image.width }
     var h: Int { image.height }
 
+    // Драйвер сохраняет обычный TIFF. Оставляем запас до границы 32-битных смещений.
+    static let captureLimit = 3*1024*1024*1024
+    static func captureBytes(_ w: Int, _ h: Int, bits: Int) throws -> Int {
+        guard (bits == 8 || bits == 16), w > 0, h > 0, w <= captureLimit/(bits/8)/3/h else {
+            throw Failure("Уменьши область или dpi. Для захвата TIFF доступно до 3 ГиБ.")
+        }
+        return w*h*3*(bits/8)
+    }
+
     static func validate(_ w: Int, _ h: Int) throws {
         guard w > 0, h > 0, w <= limit / 3 / h else {
-            throw Failure("Кадр больше 128 МиБ в RGB. Уменьши область или разрешение.")
+            throw Failure("Кадр больше 128 МиБ в RGB. Открой несжатый TIFF через ⇧⌘L или уменьши размер.")
         }
     }
 

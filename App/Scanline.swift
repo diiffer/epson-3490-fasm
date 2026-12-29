@@ -97,6 +97,7 @@ struct Studio: View {
         .background(TabKeys(model: model, scanner: scanner))
         .preferredColorScheme(.dark).tint(accent)
         .sheet(isPresented: $model.showOCR) { OCRPanel(model: model) }
+        .sheet(item: $model.largePage) { page in LargePanel(model: model, page: page) }
         .sheet(isPresented: $model.showPhotos) {
             if let source = model.source { PhotoPanel(model: model, source: source) }
         }
@@ -227,7 +228,8 @@ struct Studio: View {
                 }.font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(large ? Color.orange : Color.secondary)
                 if large {
-                    Text("Лимит 128 МиБ. Выбери меньше dpi или выдели фрагмент на обзоре.")
+                    Text(w*h*3 > Frame.captureLimit ? "Уменьши dpi или область захвата." :
+                         model.series ? "Выключи серию для большого TIFF." : "Один TIFF по полосам, без профиля.")
                         .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
                 Button { model.capture(scanner, overviewOnly: true) } label: {
@@ -235,7 +237,13 @@ struct Studio: View {
                 }.buttonStyle(PanelButton())
                 Button { model.capture(scanner, overviewOnly: false) } label: {
                     Label(model.series ? "Сканировать в серию" : "Сканировать", systemImage: "scanner").frame(maxWidth: .infinity)
-                }.buttonStyle(PanelButton(primary: true)).keyboardShortcut("r").disabled(large)
+                }.buttonStyle(PanelButton(primary: true)).keyboardShortcut("r")
+                    .disabled(w*h*3 > Frame.captureLimit || (large && (model.series || model.batchActive)))
+                    .contextMenu {
+                        Button("Сканировать TIFF RGB16 по полосам") {
+                            model.capture(scanner, overviewOnly: false, bits: 16)
+                        }.disabled(model.series || model.batchActive || w*h*6 > Frame.captureLimit)
+                    }
             }.disabled(!scanner.connected || busy)
             Divider().padding(.vertical, compact ? 6 : 16)
             HStack {
@@ -307,6 +315,7 @@ struct Studio: View {
     var toolbar: some View {
         HStack(spacing: 12) {
             TabStrip(model: model)
+            LargeButton(model: model)
             Button(action: model.open) { Image(systemName: "folder") }.accessibilityLabel("Открыть файл").help("Открыть файл (⌘O)")
                 .keyboardShortcut("o")
             if model.overview != nil && model.source != nil {

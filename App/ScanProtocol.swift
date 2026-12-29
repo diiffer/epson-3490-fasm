@@ -139,8 +139,11 @@ final class ScanRequest {
     func process(_ rgb: Data, width w: Int, height h: Int, jobs: UInt8,
                  threshold: UInt8?, median: Bool, session: ScanSession,
                  analysis: Analysis? = nil, paper: Bool = false, pipeline: [FilterStep]? = nil,
-                 batch: Bool = false, ocr: Bool = false) throws -> Data {
-        guard w > 0, h > 0, w <= limit / 3 / h, rgb.count == w*h*3,
+                 batch: Bool = false, ocr: Bool = false, wide: Bool = false) throws -> Data {
+        let bytes = wide ? 6 : 3
+        guard !wide || (analysis == nil && !paper && !median && threshold == nil && !ocr && !batch && pipeline == nil)
+        else { throw Failure("RGB16 поддерживает только перевод в серый") }
+        guard w > 0, h > 0, w <= limit / bytes / h, rgb.count == w*h*bytes,
               (1...8).contains(jobs) else { throw Failure("Недопустимый размер кадра или число процессов") }
         guard session.token.count == 32, analysis == nil || max(w, h) <= 1600 else {
             throw Failure("Некорректные параметры обработки или ключ сеанса")
@@ -158,12 +161,12 @@ final class ScanRequest {
             guard !batch, [threshold != nil, median, analysis != nil, paper, ocr].filter({ $0 }).count <= 1 else {
                 throw Failure("Для нескольких фильтров выбери цепочку")
             }
-            operation = analysis?.rawValue ?? (ocr ? 8 : paper ? 5 : median ? 3 : threshold == nil ? 1 : 2)
+            operation = wide ? 9 : analysis?.rawValue ?? (ocr ? 8 : paper ? 5 : median ? 3 : threshold == nil ? 1 : 2)
         }
         var request = Data("SCAN".utf8)
         request.append(contentsOf: [2, operation, jobs, threshold ?? 0])
         let id = UInt32.random(in: 0...UInt32.max)
-        for value in [id, UInt32(w), UInt32(h), UInt32(w*h*3)] {
+        for value in [id, UInt32(w), UInt32(h), UInt32(w*h*bytes)] {
             withUnsafeBytes(of: value.littleEndian) { request.append(contentsOf: $0) }
         }
         if let pipeline {
@@ -201,7 +204,7 @@ final class ScanRequest {
         }
         guard response[7] == 0 else { throw Failure("Ошибка сервиса, код \(response[7])") }
         let length = response.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt32.self) }
-        let count = analysis?.replySize ?? w*h
+        let count = analysis?.replySize ?? (wide ? w*h*2 : w*h)
         guard length.littleEndian == count, response[6] == min(Int(jobs), h) else {
             throw Failure("Неверные параметры результата")
         }
