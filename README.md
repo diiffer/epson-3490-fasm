@@ -249,6 +249,7 @@ TIFF / PNG / JPEG / HEIC ┘               ↓                  ↓
 | [stage-17-photos](https://github.com/diiffer/epson-3490-fasm/tree/stage-17-photos) | Разделение печатных фотографий, восстановление цвета, TIFF, JPEG и PNG |
 | [release-checks](https://github.com/diiffer/epson-3490-fasm/tree/release-checks) | Обработка на Mac без Docker, тесты и локальная упаковка |
 | [fix-photo-detection](https://github.com/diiffer/epson-3490-fasm/tree/fix-photo-detection) | Разделение отпечатков при неравномерной яркости фона на Epson |
+| `stage-26-epson-usb` | [Диагностика USB](Docs/epson-usb.md), реальный обмен ожидает проверки |
 | `stage-25-automation` | Профили для CLI, «Быстрые команды», наблюдение за папкой и экспорт сразу в несколько форматов |
 | `stage-24-interface` | Размеры панелей, палитра команд, линейки и цвет пикселя |
 | `stage-23-projects` | Восстановление вкладок, правок и очереди, приватное окно |
