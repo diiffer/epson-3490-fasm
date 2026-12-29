@@ -58,6 +58,7 @@ fi
 
 ./run_fasm.sh make test demo
 ./build_app.sh
+bash Tests/automation.sh --fasm
 codesign --verify --strict --verbose "$SCANLINE_BUILD_DIR/Scanline.app"
 swiftc -O -module-cache-path build/cache App/{Backend,ScanProtocol}.swift Tools/ScanClient.swift -o build/scan-client
 (
