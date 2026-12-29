@@ -1,6 +1,7 @@
 HEADER_SIZE = 24
 PHOTOS = 14
 RGB_INFO = 15
+BOOK_FOLD = 16
 PHOTO_BYTES = (1 + 16 * 5) * 4
 RGB_BYTES = 3 * 256 * 4
 MAX_INPUT = 128 * 1024 * 1024
@@ -42,6 +43,8 @@ handle_request:
 .mode:
     mov dword [level], -1
     cmp byte [operation], BATCH
+    je .size
+    cmp byte [operation], BOOK_FOLD
     je .size
     cmp byte [operation], PHOTOS
     je .size
@@ -219,6 +222,8 @@ handle_request:
     mov ecx, [rows]
     cmp byte [operation], 11
     je .deskew
+    cmp byte [operation], BOOK_FOLD
+    je .fold
     call find_bounds
     cmp byte [operation], PAGE_INFO
     jne .metadata
@@ -234,6 +239,9 @@ handle_request:
     mov qword [reply_ptr], result
     mov r13d, 24
     jmp .reply
+.fold:
+    call find_fold
+    jmp .metadata
 .deskew:
     call find_slope
 .metadata:

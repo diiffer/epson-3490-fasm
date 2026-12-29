@@ -20,6 +20,7 @@ struct ImageProcessor {
         let native = Native(w: frame.w, h: frame.h, job: job)
         let pixels = try native.gray(rgb)
         switch mode {
+        case .fold: return try native.fold(pixels)
         case .bounds: return try native.bounds(pixels)
         case .deskew: return [try native.slope(pixels), 0, 0, 0]
         case .page:
@@ -148,6 +149,30 @@ private struct Native {
             box[2] = x+1
         }
         return box
+    }
+
+    func fold(_ p: [UInt8]) throws -> [Int] {
+        guard min(w,h) >= 32 else { return [w/2,0,0,0] }
+        let range = w/3..<(w-w/3)
+        var shade = [Int](repeating: 0, count: w)
+        var peak = range.lowerBound
+        for x in range {
+            try job.check()
+            var counts = [Int](repeating: 0, count: 256)
+            for y in 0..<h { counts[Int(p[y*w+x])] += 1 }
+            var n = (h+3)/4
+            for v in (0...255).reversed() {
+                n -= counts[v]
+                if n <= 0 { shade[x] = 255-v; break }
+            }
+            if shade[x] > shade[peak] { peak = x }
+        }
+        let contrast = shade[peak] - shade.reduce(0,+)/range.count
+        guard contrast >= 24 else { return [w/2,contrast,0,0] }
+        var a = peak, b = peak+1
+        while range.contains(a-1) && shade[a-1] >= shade[peak]-6 { a -= 1 }
+        while range.contains(b) && shade[b] >= shade[peak]-6 { b += 1 }
+        return [(a+b)/2,contrast,0,0]
     }
 
     func slope(_ p: [UInt8]) throws -> Int {

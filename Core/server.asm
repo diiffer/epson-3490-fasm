@@ -6,6 +6,7 @@ extrn build_ocr
 extrn local_filter
 extrn is_blank
 extrn find_slope
+extrn find_fold
 extrn clean_paper
 extrn find_bounds
 extrn find_photos

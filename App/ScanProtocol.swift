@@ -83,10 +83,11 @@ final class ScanRequest {
         case histogram = 13
         case photos = 14
         case rgb = 15
+        case fold = 16
 
         var replySize: Int {
             switch self {
-            case .bounds, .deskew: return 16
+            case .bounds, .deskew, .fold: return 16
             case .page: return 24
             case .histogram: return 258 * 4
             case .photos: return (1 + 16 * 5) * 4

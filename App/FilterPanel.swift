@@ -66,11 +66,19 @@ struct FilterPanel: View {
             }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).lineLimit(1)
                 .frame(height: 31)
             Divider()
-            Button { model.reviewPage() } label: {
-                Label("Проверить лист", systemImage: "doc.text.magnifyingglass")
-                    .foregroundStyle(Graphite.cyan).frame(maxWidth: .infinity, minHeight: 28)
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Цвет, резкость, поворот и похожие открытые страницы")
+            HStack(spacing: 5) {
+                Button { model.reviewPage() } label: {
+                    Label("Проверить лист", systemImage: "doc.text.magnifyingglass")
+                }.help("Цвет, резкость, поворот и похожие открытые страницы")
+                Spacer()
+                Divider().frame(height: 15)
+                Spacer()
+                Button(action: model.findBook) {
+                    Label("Книга", systemImage: "book")
+                }.help("Разделить разворот на две страницы PDF")
+                    .disabled(model.batchActive)
+            }.font(.system(size: 12, weight: .medium)).buttonStyle(.plain).lineLimit(1)
+                .foregroundStyle(Graphite.cyan).frame(height: 28).padding(.horizontal, 8)
             if let brightness {
                 let otsu = brightness.otsu
                 BrightnessChart(bins: brightness.bins, otsu: otsu).frame(height: compact ? 30 : 46)
@@ -91,6 +99,7 @@ struct FilterPanel: View {
                     .padding(.top, 3).padding(.bottom, 6)
             }
         }.padding(.horizontal, 7).background(Graphite.canvas, in: RoundedRectangle(cornerRadius: 8))
+            .sheet(item: $model.book) { item in BookPanel(model: model, spread: item) }
             .sheet(item: $model.review) { item in PageReviewPanel(model: model, review: item) }
             .disabled(!canAnalyze).opacity(canAnalyze ? 1 : 0.55).padding(.bottom, 4)
     }

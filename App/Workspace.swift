@@ -372,6 +372,7 @@ final class Workspace: ObservableObject {
     var batchID = UUID()
     @Published var note = "Готово к работе"
     @Published var error: String?
+    @Published var book: BookSpread?
     @Published var review: PageReview?
     @Published var task: String?
     @Published var request: ScanRequest?
