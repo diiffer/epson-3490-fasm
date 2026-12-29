@@ -24,6 +24,7 @@ core=(App/{Images,ScanProtocol}.swift)
 doc=("${core[@]}" App/{Document,PDFTools}.swift)
 model=("${doc[@]}" App/{Backend,Batch,Editing,Scanner,Workspace,ScanTab,Photos,Native,Profiles,Smart,Book,LargeTIFF,Project,StudioOptions}.swift)
 ocr=("${doc[@]}" App/{Backend,Editing,OCR,SearchablePDF}.swift)
+run ReleaseFlow App/ReleaseVersion.swift
 make test-usb
 run StorageFlow "${core[@]}"
 run SessionFlow App/{Backend,ScanProtocol}.swift
