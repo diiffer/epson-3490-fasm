@@ -2,6 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Filter: String, CaseIterable, Codable {
+    case smart = "Бережная очистка"
+    case dust = "Убрать пыль"
+    case bleed = "Ослабить просвет"
     case automatic = "Авто по кадру"
     case color = "Без обработки"
     case restore = "Восстановить цвет"
@@ -21,6 +24,9 @@ enum Filter: String, CaseIterable, Codable {
 
     var hint: String {
         switch self {
+        case .smart: return "Пыль, тени и чёрные края · сохранить цвет"
+        case .dust: return "Убрать одиночные точки на бумаге · серый"
+        case .bleed: return "Осветлить бледные тени оборота · серый"
         case .automatic: return "Выбор фильтра по гистограмме всего листа"
         case .color: return "Сохранить цвет и ручные правки"
         case .restore: return "Коррекция каналов RGB на 50%"
@@ -42,6 +48,9 @@ enum Filter: String, CaseIterable, Codable {
 
     var icon: String {
         switch self {
+        case .smart: return "doc.badge.gearshape"
+        case .dust: return "eraser"
+        case .bleed: return "square.on.square"
         case .automatic: return "wand.and.stars"
         case .color: return "photo"
         case .restore: return "slider.horizontal.3"
@@ -65,6 +74,8 @@ enum Filter: String, CaseIterable, Codable {
 extension FilterStep {
     var filter: Filter {
         switch self {
+        case .dust: return .dust
+        case .bleed: return .bleed
         case .automatic: return .automatic
         case .median: return .median
         case .otsu: return .otsu
@@ -83,6 +94,8 @@ extension FilterStep {
 
     var shortName: String {
         switch self {
+        case .dust: return "Пыль"
+        case .bleed: return "Просвет"
         case .automatic: return "Авто"
         case .median: return "Медиана"
         case .otsu: return "Оцу"
@@ -359,6 +372,7 @@ final class Workspace: ObservableObject {
     var batchID = UUID()
     @Published var note = "Готово к работе"
     @Published var error: String?
+    @Published var review: PageReview?
     @Published var task: String?
     @Published var request: ScanRequest?
     @Published var lastFile: URL?

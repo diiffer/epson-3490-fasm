@@ -19,4 +19,6 @@ build/scan-client build/test.ppm "$tmp/auto.pgm" 4 contrast,otsu
 cmp "$tmp/otsu.pgm" "$tmp/auto.pgm"
 printf 'P5\n3 2\n255\n\000\377\000\000\377\377' > "$tmp/expected.pgm"
 cmp "$tmp/otsu.pgm" "$tmp/expected.pgm"
+build/scan-client build/test.ppm "$tmp/paper.pgm" 4 dust,bleed
+cmp "$tmp/paper.pgm" build/gray.pgm
 echo 'Swift client matches FASM file mode and automatic threshold'

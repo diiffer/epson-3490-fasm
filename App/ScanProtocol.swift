@@ -23,6 +23,8 @@ enum FilterStep: UInt8, CaseIterable, Codable {
     case thin = 21
     case invert = 22
     case automatic = 23
+    case dust = 24
+    case bleed = 25
 
     static let maxCount = 3
 }

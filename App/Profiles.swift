@@ -134,7 +134,7 @@ struct ProfileLibrary: Codable {
 extension Workspace {
     var profile: ScanProfile? { profiles.current }
     var exportFormat: ProfileOutput { profile?.output ?? .png }
-    var colorFilter: Filter? { !chainMode && (filter == .color || filter == .restore) ? filter : nil }
+    var colorFilter: Filter? { !chainMode && (filter == .color || filter == .restore || filter == .smart) ? filter : nil }
 
     var settingsProfile: ScanProfile {
         var item = profile ?? ScanProfile(name: "", output: .png)
@@ -172,6 +172,7 @@ extension Workspace {
 extension ImageProcessor {
     func render(_ source: Frame, color: Filter?, steps: [FilterStep], threshold: UInt8?, batch: Bool = false) throws -> Frame {
         if color == .color { return source }
+        if color == .smart { return try tidy(source, batch: batch) }
         if color == .restore {
             let preview = try Edits().apply(to: source, maxSide: 800)
             let rgb = try PhotoRGB(preview, backend: backend, job: job, jobs: jobs)

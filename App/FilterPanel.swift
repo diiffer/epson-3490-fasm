@@ -65,6 +65,12 @@ struct FilterPanel: View {
                 }.help(brightness == nil ? "Показать яркость исходного превью" : "Скрыть гистограмму")
             }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).lineLimit(1)
                 .frame(height: 31)
+            Divider()
+            Button { model.reviewPage() } label: {
+                Label("Проверить лист", systemImage: "doc.text.magnifyingglass")
+                    .foregroundStyle(Graphite.cyan).frame(maxWidth: .infinity, minHeight: 28)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Цвет, резкость, поворот и похожие открытые страницы")
             if let brightness {
                 let otsu = brightness.otsu
                 BrightnessChart(bins: brightness.bins, otsu: otsu).frame(height: compact ? 30 : 46)
@@ -85,13 +91,15 @@ struct FilterPanel: View {
                     .padding(.top, 3).padding(.bottom, 6)
             }
         }.padding(.horizontal, 7).background(Graphite.canvas, in: RoundedRectangle(cornerRadius: 8))
+            .sheet(item: $model.review) { item in PageReviewPanel(model: model, review: item) }
             .disabled(!canAnalyze).opacity(canAnalyze ? 1 : 0.55).padding(.bottom, 4)
     }
 
     private var singleFilter: some View {
         VStack(alignment: .leading, spacing: 5) {
             Menu {
-                filters("Профили", [.automatic, .color, .restore])
+                filters("Профили", [.automatic, .smart, .color, .restore])
+                filters("Бумага", [.dust, .bleed])
                 filters("Яркость", [.gray, .contrast, .clean, .invert])
                 filters("Бинаризация", [.binary, .otsu, .sauvola])
                 filters("Детали", [.median, .gaussian, .sharpen, .sobel])

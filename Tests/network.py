@@ -348,6 +348,12 @@ def pipeline(w, h, jobs, steps, threshold=135, op=6, rgb=None):
                 values[i] = sauvola(src, w, h, x, y)
             elif 17 <= code <= 21 and 0 < x < w-1 and 0 < y < h-1:
                 values[i] = kernel(code, [src[i+j+k] for j in (-w, 0, w) for k in (-1, 0, 1)])
+            elif code in (24, 25) and 0 < x < w-1 and 0 < y < h-1:
+                neighbors = [src[i+j+k] for j in (-w, 0, w) for k in (-1, 0, 1) if j or k]
+                if code == 24 and pixel <= 96 and min(neighbors) >= 220:
+                    values[i] = min(neighbors)
+                if code == 25 and 185 <= pixel < 240 and max(neighbors+[pixel])-min(neighbors+[pixel]) <= 12:
+                    values[i] += (255-pixel)//4
             elif code == 22:
                 values[i] = 255 - pixel
     if actual != bytes(values):
@@ -418,6 +424,13 @@ pipeline(105, 593, 4, (14,), rgb=tie)
 check_histogram(513, 1542, bytes([237])*(3*395523) + bytes([243])*(3*395523))
 check_histogram(3, 3, bytes(12) + bytes([23])*3 + bytes([46])*12)
 check_histogram(1600, 1600, bytes(3*1024000) + bytes([127])*(3*512000) + bytes([254])*(3*1024000))
+for jobs in (1, 2, 4, 8):
+    for step, paper, center in [(24, 220, 96), (24, 219, 96), (24, 255, 97),
+                                (25, 197, 185), (25, 198, 185), (25, 240, 240)]:
+        pixels = bytearray([paper]*99)
+        pixels[49] = center
+        pipeline(11, 9, jobs, (step,), rgb=bytes(v for v in pixels for _ in range(3)))
+    pipeline(41, 13, jobs, (24, 25, 23), op=7)
 for code in range(14, 23):
     pipeline(23, 19, 8, (code,))
 for jobs in (1, 4):
@@ -429,7 +442,7 @@ pipeline(2, 9, 8, (19, 18, 16))
 pipeline(5, 1, 2, (15,), rgb=bytes([137])*15)
 pipeline(2, 3, 4, (14,), rgb=bytes([100])*18)
 pipeline(11, 9, 2, (14, 22, 2), op=7)
-for steps, t in [((14, 0, 0), 1), ((15, 15, 0), 0), ((22, 0, 16), 0), ((24, 0, 0), 0)]:
+for steps, t in [((14, 0, 0), 1), ((15, 15, 0), 0), ((22, 0, 16), 0), ((26, 0, 0), 0)]:
     with connect() as sock:
         sock.sendall(request(1, 1, 6, 1, t) + bytes(steps))
         assert header.unpack(receive(sock, header.size))[4] == 1
