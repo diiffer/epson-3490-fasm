@@ -29,6 +29,7 @@ struct BatchItem: Identifiable {
     let destination: URL?
     var options: BatchOptions
     var native = false
+    var color: Filter?
     var photo: PhotoExport?
     var status = Status.waiting
     var detail = ""
@@ -38,6 +39,7 @@ struct BatchItem: Identifiable {
     var canRetry: Bool { status == .failed || status == .blank || status == .cancelled }
     var recipe: String {
         if let photo { return photo.amount > 0 ? "Фото · восстановление цвета" : "Фото · RGB" }
+        if let color { return color.rawValue }
         return steps.isEmpty ? "Серый" : steps.map(\.shortName).joined(separator: " → ")
     }
 
@@ -83,7 +85,7 @@ struct BatchItem: Identifiable {
         }
         let processor = ImageProcessor(backend: native ? nil : backend, jobs: jobs, job: job)
         guard let source = try prepare(input, processor: processor) else { return .blank }
-        let output = try processor.apply(source, steps: steps, threshold: threshold, batch: true)
+        let output = try processor.render(source, color: color, steps: steps, threshold: threshold, batch: true)
         try job.check()
         if let destination {
             try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
@@ -142,7 +144,7 @@ extension Workspace {
             let dest = batchOptions.png ? folder.appendingPathComponent("Batch-" + batchID.uuidString).appendingPathComponent(name) : nil
             batch.append(BatchItem(number: number, url: url, tabID: tab?.id, edits: tab?.edits,
                                    steps: steps, threshold: selectedThreshold,
-                                   jobs: UInt8(jobs), destination: dest, options: batchOptions, native: native))
+                                   jobs: UInt8(jobs), destination: dest, options: batchOptions, native: native, color: colorFilter))
         }
         showBatch = true
         guard !running else { return }

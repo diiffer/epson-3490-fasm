@@ -91,6 +91,7 @@ struct FilterPanel: View {
     private var singleFilter: some View {
         VStack(alignment: .leading, spacing: 5) {
             Menu {
+                filters("Профили", [.automatic, .color, .restore])
                 filters("Яркость", [.gray, .contrast, .clean, .invert])
                 filters("Бинаризация", [.binary, .otsu, .sauvola])
                 filters("Детали", [.median, .gaussian, .sharpen, .sobel])

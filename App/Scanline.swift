@@ -107,7 +107,7 @@ struct Studio: View {
                   window.attachedSheet == nil else { return }
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
-            if key == .start && model.series {
+            if key == .start && model.series && model.profiles.bound(to: key) == nil {
                 model.capture(scanner, overviewOnly: false, button: key)
             } else { pressed = key }
         }
@@ -115,11 +115,16 @@ struct Studio: View {
             if let error { model.error = error }
         }
         .alert(item: $pressed) { key in
-            Alert(title: Text("Epson · " + key.rawValue),
-                  message: Text("\(model.paper.rawValue) · \(model.dpi) dpi"),
-                  primaryButton: .default(Text(key.action)) {
+            let profile = model.profiles.bound(to: key)
+            let details = profile.map { "\($0.name) · \($0.paper.rawValue) · \($0.dpi) dpi" }
+                ?? "\(model.paper.rawValue) · \(model.dpi) dpi"
+            return Alert(title: Text("Epson · " + key.rawValue), message: Text(details),
+                  primaryButton: .default(Text(profile == nil ? key.action : "Сканировать по профилю")) {
                       guard scanner.panel == .ready, !busy else { return }
-                      model.capture(scanner, overviewOnly: false, button: key)
+                      if let profile {
+                          guard model.useProfile(profile, supported: scanner.dpi) else { return }
+                          model.capture(scanner, overviewOnly: false, button: .start)
+                      } else { model.capture(scanner, overviewOnly: false, button: key) }
                   }, secondaryButton: .cancel(Text("Отмена")))
         }
         .alert("Scanline", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
@@ -185,6 +190,9 @@ struct Studio: View {
                 Circle().fill(scanner.connected ? Color.green : Color.secondary).frame(width: 7, height: 7)
                 Text(scanner.connected ? "Подключён" : "Нет связи").font(.caption).foregroundStyle(.secondary)
             }.padding(.vertical, compact ? 6 : 16)
+            ProfileMenu(model: model, scanner: scanner)
+                .disabled(busy || model.batchActive)
+                .padding(.bottom, compact ? 6 : 10)
             Toggle("Кнопки Epson", isOn: Binding(
                 get: { scanner.panel == .ready || scanner.panel == .opening },
                 set: { scanner.listen($0) }
@@ -312,7 +320,7 @@ struct Studio: View {
                 }.labelsHidden().frame(width: 120)
             }
             SettingsLink { Image(systemName: "gearshape") }.help("Настройки (⌘,)")
-            Button(action: model.save) { Label("Экспорт PNG", systemImage: "square.and.arrow.down") }
+            Button(action: model.save) { Label(model.exportFormat == .searchable ? "PDF с поиском" : "Экспорт " + model.exportFormat.rawValue, systemImage: "square.and.arrow.down") }
                 .keyboardShortcut("s").disabled(model.source == nil || model.showingBed)
                 .help(model.display == .original ? "Сохранить снимок с правками" : "Сохранить результат обработки")
         }.buttonStyle(.plain).foregroundStyle(Graphite.label).disabled(busy)
@@ -341,7 +349,7 @@ struct Studio: View {
                 if model.resultOutdated {
                     Label("Показан прошлый результат", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(accent).lineLimit(1)
-                        .help("В PNG и PDF попадёт показанный результат. Нажми Enter, чтобы применить новые настройки.")
+                        .help("При экспорте сохранится показанный результат. Нажми Enter, чтобы применить новые настройки.")
                 } else {
                     Text(model.showingBed ? "Выдели область на планшете" : model.note).lineLimit(1).truncationMode(.middle)
                 }

@@ -9,6 +9,7 @@ STEP_OTSU = 14
 STEP_CONTRAST = 15
 STEP_SAUVOLA = 16
 STEP_INVERT = 22
+STEP_AUTO = 23
 BINS = 256
 STATS_SIZE = (BINS + 2) * 4
 
@@ -38,7 +39,7 @@ check_steps:
     je .mark
     cmp eax, STEP_OTSU
     jb .error
-    cmp eax, STEP_INVERT
+    cmp eax, STEP_AUTO
     ja .error
 .mark:
     bts edx, eax
@@ -80,6 +81,8 @@ run_pipeline:
 .next:
     ; Общий порог и таблицу считаем до fork по результату предыдущего шага.
     mov al, [steps + r15]
+    cmp al, STEP_AUTO
+    je .histogram
     cmp al, STEP_OTSU
     je .histogram
     cmp al, STEP_CONTRAST
@@ -89,6 +92,13 @@ run_pipeline:
     mov rsi, [src_buf]
     mov rdx, r13            ; число пикселей в кадре
     call build_histogram
+    ; Профиль документа выбирает шаг отдельно для каждого листа.
+    cmp byte [steps + r15], STEP_AUTO
+    jne .selected
+    test eax, eax
+    jz .advance             ; однородный кадр уже готов в Gray8
+    mov [steps + r15], al
+.selected:
     cmp byte [steps + r15], STEP_CONTRAST
     jne .run
     mov edi, contrast_lut

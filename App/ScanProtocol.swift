@@ -9,7 +9,7 @@ struct Failure: LocalizedError {
 
 let limit = 128 * 1024 * 1024
 
-enum FilterStep: UInt8, CaseIterable {
+enum FilterStep: UInt8, CaseIterable, Codable {
     case median = 3
     case clean = 5
     case binary = 2
@@ -22,6 +22,7 @@ enum FilterStep: UInt8, CaseIterable {
     case thicken = 20
     case thin = 21
     case invert = 22
+    case automatic = 23
 
     static let maxCount = 3
 }

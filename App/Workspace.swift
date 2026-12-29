@@ -1,7 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum Filter: String, CaseIterable {
+enum Filter: String, CaseIterable, Codable {
+    case automatic = "Авто по кадру"
+    case color = "Без обработки"
+    case restore = "Восстановить цвет"
     case clean = "Удалить фон"
     case gray = "Оттенки серого"
     case binary = "Чёрно-белый"
@@ -18,6 +21,9 @@ enum Filter: String, CaseIterable {
 
     var hint: String {
         switch self {
+        case .automatic: return "Выбор фильтра по гистограмме всего листа"
+        case .color: return "Сохранить цвет и ручные правки"
+        case .restore: return "Коррекция каналов RGB на 50%"
         case .clean: return "Осветлить бумагу и тени · серый"
         case .gray: return "Сохранить полутона"
         case .binary: return "Выделить текст и линии"
@@ -36,6 +42,9 @@ enum Filter: String, CaseIterable {
 
     var icon: String {
         switch self {
+        case .automatic: return "wand.and.stars"
+        case .color: return "photo"
+        case .restore: return "slider.horizontal.3"
         case .clean: return "sun.max"
         case .gray: return "circle.lefthalf.filled"
         case .binary: return "circle.lefthalf.striped.horizontal"
@@ -56,6 +65,7 @@ enum Filter: String, CaseIterable {
 extension FilterStep {
     var filter: Filter {
         switch self {
+        case .automatic: return .automatic
         case .median: return .median
         case .otsu: return .otsu
         case .contrast: return .contrast
@@ -73,6 +83,7 @@ extension FilterStep {
 
     var shortName: String {
         switch self {
+        case .automatic: return "Авто"
         case .median: return "Медиана"
         case .otsu: return "Оцу"
         case .contrast: return "Контраст"
@@ -89,7 +100,7 @@ extension FilterStep {
     }
 }
 
-enum Paper: String, CaseIterable {
+enum Paper: String, CaseIterable, Codable {
     case a4 = "A4"
     case photo = "10 × 15 см"
     case full = "Весь планшет"
@@ -291,6 +302,11 @@ final class Workspace: ObservableObject {
     @Published var overview: Frame?
     @Published var showingBed = false
     @Published var selection = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+    @Published var profiles: ProfileLibrary {
+        didSet {
+            if let data = try? JSONEncoder().encode(profiles) { defaults.set(data, forKey: ProfileLibrary.key) }
+        }
+    }
     @Published var paper = Paper.a4 { didSet { defaults.set(paper.rawValue, forKey: "paper") } }
     @Published var dpi = 300 { didSet { defaults.set(dpi, forKey: "dpi") } }
     @Published var filter = Filter.gray { didSet { defaults.set(filter.rawValue, forKey: "filter") } }
@@ -305,7 +321,7 @@ final class Workspace: ObservableObject {
     var selectedThreshold: UInt8? { usesThreshold ? UInt8(threshold) : nil }
     var resultOutdated: Bool {
         guard !showingBed, let tab = active, tab.display != .original, tab.output != nil else { return false }
-        return tab.outputSteps != selectedSteps || tab.outputThreshold != selectedThreshold
+        return tab.outputColor != colorFilter || tab.outputSteps != selectedSteps || tab.outputThreshold != selectedThreshold
     }
 
     func setChain(_ steps: [FilterStep]) {
@@ -360,6 +376,7 @@ final class Workspace: ObservableObject {
     init(defaults stored: UserDefaults = .standard, offline: Bool = false) {
         self.offline = offline
         defaults = stored
+        profiles = .read(stored)
         folder = stored.url(forKey: "scanFolder") ?? Self.defaultFolder
         _native = Published(initialValue: offline || stored.bool(forKey: "native"))
         chainMode = stored.bool(forKey: "chainMode")
@@ -372,7 +389,7 @@ final class Workspace: ObservableObject {
         let n = stored.integer(forKey: "jobs")
         if (1...8).contains(n) { jobs = n }
         let d = stored.integer(forKey: "dpi")
-        if [72, 150, 200, 300, 400, 600, 1200, 1600, 2400, 3200].contains(d) { dpi = d }
+        if Scanner.resolutions.contains(d) { dpi = d }
         if let t = stored.object(forKey: "threshold") as? Double, (0...255).contains(t) { threshold = t }
     }
 
@@ -493,7 +510,7 @@ final class Workspace: ObservableObject {
         showingBed = false
     }
 
-    func load(_ urls: [URL], button: EpsonButton? = nil) {
+    func load(_ urls: [URL], button: EpsonButton? = nil, scanned: Bool = false) {
         guard !urls.isEmpty, task == nil, !cropping else { return }
         if urls.contains(where: { $0.pathExtension.lowercased() == "pdf" }) {
             showPages = true
@@ -545,7 +562,11 @@ final class Workspace: ObservableObject {
                         return
                     }
                     service.perform(withItems: [url])
-                default: break
+                default:
+                    if scanned, self.profile != nil {
+                        if self.colorFilter != .color { self.process() }
+                        else if self.exportFormat == .searchable { self.showOCR = true }
+                    }
                 }
             }
         }
@@ -570,7 +591,7 @@ final class Workspace: ObservableObject {
                 case .file(let url):
                     if self.series && (button == nil || button == .start) {
                         self.enqueue(files: [url])
-                    } else { self.load([url], button: button) }
+                    } else { self.load([url], button: button, scanned: true) }
                 }
             } catch { self.report(error) }
         }
@@ -645,10 +666,16 @@ final class Workspace: ObservableObject {
 
     func process() {
         guard let source, let id = activeID, task == nil, !showingBed, !cropping else { return }
+        if colorFilter == .color {
+            display = .original
+            note = "Цветной снимок без фильтров"
+            return
+        }
         let job = ScanRequest()
         request = job
         task = "Подготовка RGB…"
         let mode = filter
+        let color = colorFilter
         let processor = ImageProcessor(backend: native ? nil : backend, jobs: UInt8(jobs), job: job)
         let steps = selectedSteps
         let t = selectedThreshold
@@ -657,7 +684,7 @@ final class Workspace: ObservableObject {
         queue.async {
             let result = Result { () throws -> Frame in
                 DispatchQueue.main.async { self.task = "Обработка · \(title)…" }
-                return try processor.apply(source, steps: steps, threshold: t)
+                return try processor.render(source, color: color, steps: steps, threshold: t)
             }
             DispatchQueue.main.async {
                 self.task = nil
@@ -667,6 +694,7 @@ final class Workspace: ObservableObject {
                     guard self.activeID == id, let i = self.activeIndex else { return }
                     self.tabs[i].output = try result.get()
                     self.tabs[i].outputNote = summary
+                    self.tabs[i].outputColor = color
                     self.tabs[i].outputSteps = steps
                     self.tabs[i].outputThreshold = t
                     self.tabs[i].outputSaved = false
@@ -717,15 +745,19 @@ final class Workspace: ObservableObject {
 
     func save() {
         guard task == nil, !showingBed, let tab = active else { return }
+        let format = exportFormat
+        if format == .searchable { showOCR = true; return }
         let panel = NSSavePanel()
         panel.directoryURL = folder
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = tab.url.deletingPathExtension().lastPathComponent
+        panel.allowedContentTypes = [format.type]
+        panel.nameFieldStringValue = profile?.filename(in: folder) ?? tab.url.deletingPathExtension().lastPathComponent
             + (display == .original ? (edits == Edits() ? "-original.png" : "-edit.png") : "-result.png")
-        if panel.runModal() == .OK, let url = panel.url, activeID == tab.id { savePNG(to: url) }
+        if panel.runModal() == .OK, let url = panel.url, activeID == tab.id { exportFrame(to: url, format: format) }
     }
 
-    func savePNG(to url: URL) {
+    func savePNG(to url: URL) { exportFrame(to: url, format: .png) }
+
+    func exportFrame(to url: URL, format: ProfileOutput) {
         guard task == nil, !showingBed, let tab = active else { return }
         let filtered = tab.display != .original
         guard let frame = filtered ? tab.output : tab.source else { return }
@@ -733,9 +765,17 @@ final class Workspace: ObservableObject {
             error = "Файл уже существует. Выбери другое имя, чтобы сохранить обе версии."
             return
         }
-        task = "Экспорт PNG…"
+        guard format != .searchable else { showOCR = true; return }
+        task = "Экспорт " + format.rawValue + "…"
         queue.async {
-            let result = Result { try frame.save(url) }
+            let result = Result {
+                if let image = format.image { try frame.save(url, format: image) }
+                else {
+                    let file = PDFDraft(root: FileManager.default.temporaryDirectory)
+                    defer { file.clean() }
+                    try PDFDraft.export([file.snapshot(frame)], to: url)
+                }
+            }
             DispatchQueue.main.async {
                 self.task = nil
                 do {
@@ -746,7 +786,7 @@ final class Workspace: ObservableObject {
                         else { self.tabs[i].savedEdits = tab.edits }
                     }
                     self.lastFile = url
-                    self.note = "PNG сохранён"
+                    self.note = format.rawValue + " сохранён"
                 } catch { self.report(error) }
             }
         }

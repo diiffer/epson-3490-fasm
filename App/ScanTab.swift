@@ -28,6 +28,7 @@ struct ScanTab: Identifiable {
     var brightness: Brightness?
     var output: Frame?
     var outputNote: String?
+    var outputColor: Filter?
     var outputSteps = [FilterStep]()
     var outputThreshold: UInt8?
     var display = Display.original
@@ -66,6 +67,7 @@ struct ScanTab: Identifiable {
         edits = value
         output = nil
         outputNote = nil
+        outputColor = nil
         outputSteps = []
         outputThreshold = nil
         outputSaved = false

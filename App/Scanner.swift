@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import ImageCaptureCore
 
-enum EpsonButton: String, Identifiable {
+enum EpsonButton: String, Identifiable, CaseIterable {
     case start = "Start"
     case pdf = "PDF"
     case copy = "Copy"
@@ -115,7 +115,8 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     @Published var active = false
     @Published var message = ""
     @Published var progress: Double = 0
-    @Published var dpi = [72, 150, 200, 300, 400, 600, 1200, 1600, 2400, 3200]
+    static let resolutions = [72, 150, 200, 300, 400, 600, 1200, 1600, 2400, 3200]
+    @Published var dpi = Scanner.resolutions
     @Published var bed = CGSize(width: 8.5, height: 11.7)
 
     init(discover: Bool = true) {
@@ -257,7 +258,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
         guard u.type == .flatbed else { throw Failure("Выбери планшетный режим Epson") }
         u.measurementUnit = .inches
         if u.physicalSize.width > 0 && u.physicalSize.height > 0 { bed = u.physicalSize }
-        let supported = [72, 150, 200, 300, 400, 600, 1200, 1600, 2400, 3200].filter {
+        let supported = Self.resolutions.filter {
             u.supportedResolutions.contains($0)
         }
         if !supported.isEmpty { dpi = supported }
