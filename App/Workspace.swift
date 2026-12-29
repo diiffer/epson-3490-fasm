@@ -388,6 +388,13 @@ final class Workspace: ObservableObject {
         didSet { defaults?.set(folder, forKey: "scanFolder") }
     }
     private let defaults: UserDefaults?
+    @Published var layout: StudioOptions {
+        didSet {
+            if let data = try? JSONEncoder().encode(layout) { defaults?.set(data,forKey: StudioOptions.key) }
+        }
+    }
+    @Published var pdfCropping = false
+    @Published var showPalette = false
     let isPrivate: Bool
     @Published private(set) var projectBusy = false
     private var projectCache: URL?
@@ -398,6 +405,7 @@ final class Workspace: ObservableObject {
         let stored = privateMode ? UserDefaults(suiteName: UUID().uuidString)! : settings
         defaults = privateMode ? nil : stored
         if privateMode { draft = PDFDraft(root: FileManager.default.temporaryDirectory) }
+        layout = .read(stored)
         profiles = .read(stored)
         folder = stored.url(forKey: "scanFolder") ?? Self.defaultFolder
         _native = Published(initialValue: offline || stored.bool(forKey: "native"))

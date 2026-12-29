@@ -77,7 +77,10 @@ struct Scanline: App {
                 }
         }.defaultSize(width: 1190, height: 795)
         .windowResizability(.contentMinSize)
-        .commands { ProjectCommands(model: model, scanner: scanner) }
+        .commands {
+            ProjectCommands(model: model, scanner: scanner)
+            StudioCommands(model: model, scanner: scanner)
+        }
         Settings { Preferences(model: model, scanner: scanner) }
     }
 }
@@ -85,6 +88,7 @@ struct Scanline: App {
 struct Studio: View {
     @ObservedObject var model: Workspace
     @ObservedObject var scanner: Scanner
+    @State private var pending: StudioAction?
     @State private var pressed: EpsonButton?
     var busy: Bool { scanner.active || scanner.switching || model.task != nil }
     var body: some View {
@@ -99,6 +103,10 @@ struct Studio: View {
         .background(TabKeys(model: model, scanner: scanner))
         .preferredColorScheme(.dark).tint(accent)
         .disabled(model.projectBusy)
+        .sheet(isPresented: $model.showPalette, onDismiss: {
+            if let pending, !busy { model.perform(pending) }
+            pending = nil
+        }) { Palette(model: model, pending: $pending) }
         .sheet(isPresented: $model.showOCR) { OCRPanel(model: model) }
         .sheet(item: $model.largePage) { page in LargePanel(model: model, page: page) }
         .sheet(isPresented: $model.showPhotos) {
@@ -140,24 +148,31 @@ struct Studio: View {
     }
 
     private var scannerWorkspace: some View {
-        HStack(spacing: 6) {
-            VStack(spacing: 6) {
-                WorkspaceTabs(model: model).disabled(busy || model.cropping)
-                sidebar.disabled(model.cropping)
-            }.frame(width: 276)
-            VStack(spacing: 6) {
+        GeometryReader { geo in
+            let width = model.layout.width(geo.size.width)
+            let height = model.layout.height(geo.size.height)
+            HStack(spacing: 0) {
+                VStack(spacing: 6) {
+                    WorkspaceTabs(model: model).disabled(busy || model.cropping)
+                    sidebar.disabled(model.cropping)
+                }.frame(width: width)
+                PanelGrip(vertical: true, size: width, maximum: min(414,geo.size.width-670), value: $model.layout.sidebar)
                 VStack(spacing: 0) {
-                    toolbar.disabled(model.cropping)
-                    if model.source != nil && !model.showingBed {
-                        Divider()
-                        EditingBar(model: model).disabled(busy)
+                    VStack(spacing: 0) {
+                        toolbar.disabled(model.cropping)
+                        if model.source != nil && !model.showingBed {
+                            Divider()
+                            EditingBar(model: model).disabled(busy)
+                        }
+                        PreviewCanvas(model: model, scanner: scanner).disabled(busy)
+                    }.graphitePanel()
+                    if model.showBatch {
+                        PanelGrip(vertical: false, size: height, maximum: min(410,geo.size.height-390),
+                                      value: $model.layout.queue)
+                        BatchPanel(model: model, scanner: scanner).frame(height: height)
                     }
-                    PreviewCanvas(model: model, scanner: scanner).disabled(busy)
-                }.graphitePanel()
-                if model.showBatch {
-                    BatchPanel(model: model, scanner: scanner).frame(height: 194)
+                    footer.graphitePanel().padding(.top,6)
                 }
-                footer.graphitePanel()
             }
         }
     }
@@ -318,6 +333,8 @@ struct Studio: View {
     var toolbar: some View {
         HStack(spacing: 12) {
             TabStrip(model: model)
+            Button { model.showPalette = true } label: { Image(systemName: "command") }
+                .disabled(!model.canRun(.palette)).help("Палитра команд").accessibilityLabel("Палитра команд")
             LargeButton(model: model)
             Button(action: model.open) { Image(systemName: "folder") }.accessibilityLabel("Открыть файл").help("Открыть файл (⌘O)")
                 .keyboardShortcut("o")

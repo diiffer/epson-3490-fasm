@@ -3,6 +3,7 @@ import SwiftUI
 struct Preferences: View {
     @ObservedObject var model: Workspace
     @ObservedObject var scanner: Scanner
+    @State private var keys = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -26,7 +27,29 @@ struct Preferences: View {
                 Text("Сюда сохраняются сканы TIFF. При экспорте PNG и PDF можно выбрать другую папку.")
                     .font(.callout).foregroundStyle(Graphite.label).fixedSize(horizontal: false, vertical: true)
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading).graphitePanel()
-            Label("Сканирование и обработка", systemImage: "slider.horizontal.3")
+            HStack {
+                Label("Сканирование и обработка", systemImage: "slider.horizontal.3")
+                Spacer()
+                Button("Клавиши…") { keys = true }.buttonStyle(PanelButton())
+                    .popover(isPresented: $keys) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Сочетания клавиш").font(.headline).foregroundStyle(accent)
+                            ForEach(StudioAction.customizable,id: \.self) { action in
+                                HStack {
+                                    Text(action.rawValue)
+                                    Spacer()
+                                    Picker("",selection: Binding(get: { model.layout.key(for: action)! },
+                                        set: { model.layout.assign($0,to: action) })) {
+                                        ForEach(StudioOptions.keys,id: \.self) { Text("⌃⌘"+$0).tag($0) }
+                                    }.labelsHidden().frame(width: 85)
+                                }
+                            }
+                            Text("При совпадении команды обменяются клавишами.")
+                                .foregroundStyle(Graphite.label).font(.caption)
+                            Button("По умолчанию") { model.layout.shortcuts = StudioOptions().shortcuts }
+                        }.padding(16).frame(width: 348)
+                    }
+            }
                 .font(.headline).foregroundStyle(accent)
             Form {
                 Picker("Разрешение", selection: $model.dpi) {

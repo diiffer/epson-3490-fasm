@@ -29,6 +29,7 @@ struct PreviewCanvas: View {
     @ObservedObject var scanner: Scanner
     @State private var initialZoom: CGFloat?
     @State private var dragging = false
+    @State private var sample: PixelSample?
 
     var body: some View {
         ZStack {
@@ -55,6 +56,18 @@ struct PreviewCanvas: View {
                                     })
                             }
                         }.frame(width: w, height: h).shadow(color: .black.opacity(0.32), radius: 10)
+                        .overlay(alignment: .topLeading) {
+                            if model.layout.rulers {
+                                ImageRulers(frame: frame).frame(width: w+30, height: h+20)
+                                    .offset(x: -30,y: -20).allowsHitTesting(false)
+                            }
+                        }
+                        .onContinuousHover { phase in
+                            guard model.layout.rulers, case .active(let point) = phase else { sample = nil; return }
+                            let after = model.display == .compare && !model.showingBed && !model.cropping && point.x >= w*model.fraction
+                            sample = PixelSample.read(after ? model.output ?? frame : frame,
+                                                      point: point, size: CGSize(width: w,height: h))
+                        }
                         .padding(30).frame(minWidth: geo.size.width, minHeight: geo.size.height)
                     }.id(model.showingBed ? nil : model.activeID)
                 }
@@ -70,8 +83,23 @@ struct PreviewCanvas: View {
                     Spacer()
                 }.allowsHitTesting(false)
             }
+            if model.layout.rulers, model.visible != nil, let sample {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(Color(red: Double(sample.r)/255, green: Double(sample.g)/255, blue: Double(sample.b)/255))
+                            .frame(width: 13,height: 13).overlay(RoundedRectangle(cornerRadius: 3).stroke(Graphite.label))
+                        Text(verbatim: "x \(sample.x)  y \(sample.y)   \(sample.hex)")
+                            .font(.system(size: 12,design: .monospaced))
+                    }.padding(7).background(Graphite.base,in: RoundedRectangle(cornerRadius: 7))
+                }.padding(.bottom,8).allowsHitTesting(false)
+            }
             if dragging { RoundedRectangle(cornerRadius: 12).stroke(accent, lineWidth: 3).padding(10) }
         }
+        .onChange(of: model.activeID) { sample = nil }
+        .onChange(of: model.layout.rulers) { sample = nil }
+        .onChange(of: model.display) { sample = nil }
         .simultaneousGesture(MagnifyGesture().onChanged { value in
             guard model.visible != nil else { return }
             if initialZoom == nil { initialZoom = model.zoom }
