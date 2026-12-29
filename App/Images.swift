@@ -3,7 +3,7 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 
-enum PhotoFormat: String, CaseIterable {
+enum PhotoFormat: String, CaseIterable, Codable {
     case tiff = "TIFF", jpeg = "JPEG", png = "PNG"
     var fileExtension: String { self == .jpeg ? "jpg" : rawValue.lowercased() }
     var type: UTType {

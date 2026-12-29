@@ -13,7 +13,7 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
         center.addObserver(self, selector: #selector(sleepMac), name: NSWorkspace.willSleepNotification, object: nil)
         center.addObserver(self, selector: #selector(wakeMac), name: NSWorkspace.didWakeNotification, object: nil)
         if workspace?.native != true { DispatchQueue.global(qos: .utility).async { Backend.recover() } }
-        if workspace?.offline != true {
+        if workspace?.offline != true && workspace?.isPrivate != true {
             DispatchQueue.main.async { [weak self] in self?.workspace?.offerRecovery() }
         }
     }
@@ -61,11 +61,12 @@ struct Scanline: App {
     @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(Lifecycle.self) var lifecycle
     private static let offline = CommandLine.arguments.contains("--offline")
-    @StateObject private var model = Workspace(offline: Scanline.offline)
+    private static let privateMode = CommandLine.arguments.contains("--private")
+    @StateObject private var model = Workspace(offline: Scanline.offline, privateMode: Scanline.privateMode)
     @StateObject private var scanner = Scanner(discover: !Scanline.offline)
 
     var body: some Scene {
-        Window("Scanline", id: "main") {
+        Window(Scanline.privateMode ? "Scanline · Приватный режим" : "Scanline", id: "main") {
             Studio(model: model, scanner: scanner)
                 .frame(minWidth: 980, minHeight: 670)
                 .onAppear {
@@ -76,6 +77,7 @@ struct Scanline: App {
                 }
         }.defaultSize(width: 1190, height: 795)
         .windowResizability(.contentMinSize)
+        .commands { ProjectCommands(model: model, scanner: scanner) }
         Settings { Preferences(model: model, scanner: scanner) }
     }
 }
@@ -96,6 +98,7 @@ struct Studio: View {
         .padding(6).background(Graphite.base)
         .background(TabKeys(model: model, scanner: scanner))
         .preferredColorScheme(.dark).tint(accent)
+        .disabled(model.projectBusy)
         .sheet(isPresented: $model.showOCR) { OCRPanel(model: model) }
         .sheet(item: $model.largePage) { page in LargePanel(model: model, page: page) }
         .sheet(isPresented: $model.showPhotos) {

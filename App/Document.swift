@@ -4,7 +4,7 @@ import ImageIO
 import PDFKit
 
 // Страницы одного PDF ссылаются на общую закрытую копию исходника.
-struct PageRecord: Codable {
+struct PageRecord: Codable, Equatable {
     var id = UUID()
     var source = UUID()
     var number = 0
@@ -340,4 +340,34 @@ final class PDFDraft {
     }
 
     deinit { if owner >= 0 { close(owner) } }
+}
+
+extension PDFDraft {
+    func importHistory(_ groups: [[PageRecord]], from source: URL, job: ScanRequest) throws -> [[SheetPage]] {
+        if groups.allSatisfy(\.isEmpty) { return groups.map { _ in [] } }
+        try prepare()
+        var files = Set<String>()
+        var pages = [UUID:SheetPage]()
+        return try groups.map { group in
+            guard Set(group.map(\.id)).count == group.count else { throw Failure("Повтор страницы проекта") }
+            return try group.map { record in
+                try job.check()
+                if let page = pages[record.id] {
+                    guard page.record == record else { throw Failure("Неверная история страниц") }
+                    return page
+                }
+                let input = record.url(in: source)
+                if files.insert(input.lastPathComponent).inserted {
+                    let info = try input.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey])
+                    guard info.isRegularFile == true, info.isSymbolicLink != true else {
+                        throw Failure("Проверь файлы проекта")
+                    }
+                    try FileManager.default.copyItem(at: input, to: record.url(in: folder))
+                }
+                let page = try SheetPage(record, folder: folder)
+                pages[record.id] = page
+                return page
+            }
+        }
+    }
 }

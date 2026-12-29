@@ -1,7 +1,7 @@
 import CoreImage
 import Foundation
 
-struct ColorSettings: Equatable {
+struct ColorSettings: Equatable, Codable {
     var brightness = 0.0
     var contrast = 0.0
     var saturation = 0.0
@@ -26,7 +26,7 @@ struct ColorSettings: Equatable {
 }
 
 // Координаты выделения отсчитываются от левого верхнего угла.
-struct Edits: Equatable {
+struct Edits: Equatable, Codable {
     var color = ColorSettings()
     var turns = 0
     var angle = 0.0
