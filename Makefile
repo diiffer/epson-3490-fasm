@@ -91,3 +91,26 @@ build/chain-pause: build/server.o $(SERVER_LIBS) build/grayscale.o build/chain-p
 
 build/median-ref: Tests/median.c | build
 	$(CC) $(CFLAGS) -O2 $< -o $@
+
+
+# Отдельная диагностика. В основном приложении libusb не нужна.
+.PHONY: test-usb test-usb-fasm epson-usb
+test-usb: | build
+	$(CC) $(CFLAGS) Tests/epson.c -o build/check-usb
+	./build/check-usb
+
+build/epson.o: Core/epson.asm | build
+	fasm $< $@
+
+test-usb-fasm: build/epson.o
+	$(CC) $(CFLAGS) -DUSE_FASM Tests/epson.c $< -Wl,-z,noexecstack -o build/check-usb-fasm
+	./build/check-usb-fasm
+
+USB_FLAGS ?= $(shell pkg-config --cflags --libs libusb-1.0)
+epson-usb: | build
+	$(CC) $(CFLAGS) Tools/EpsonUSB.c $(USB_FLAGS) -o build/epson-usb
+
+
+.PHONY: epson-usb-fasm
+epson-usb-fasm: build/epson.o
+	$(CC) $(CFLAGS) -DUSE_FASM Tools/EpsonUSB.c $< $(USB_FLAGS) -Wl,-z,noexecstack -o build/epson-usb-fasm
