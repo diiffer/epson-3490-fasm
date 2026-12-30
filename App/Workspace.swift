@@ -288,6 +288,34 @@ final class Workspace: ObservableObject {
 
     @Published private(set) var tabs = [ScanTab]()
     @Published private(set) var activeID: UUID?
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+    private var recent = [UUID]()
+    static let cacheLimit = 96 * 1024 * 1024
+
+    // Активный кадр и вкладки с правками не входят в вытесняемый кэш.
+    func trimCache(to budget: Int = Workspace.cacheLimit) {
+        var remaining = budget
+        let rank = Dictionary(uniqueKeysWithValues: recent.enumerated().map { ($1, $0) })
+        let candidates = tabs.indices.filter { tabs[$0].id != activeID && tabs[$0].canUnload }
+        for i in candidates.sorted(by: { rank[tabs[$0].id, default: -1] > rank[tabs[$1].id, default: -1] }) {
+            let cost = tabs[i].cacheBytes
+            if cost > remaining { tabs[i].unload() }
+            else { remaining -= cost }
+        }
+    }
+
+    func releaseMemory() {
+        trimCache(to: 0)
+        queue.async { [weak self] in self?.backend.stop() }
+    }
+
+    private func activate(_ id: UUID) {
+        activeID = id
+        recent.removeAll { $0 == id }
+        recent.append(id)
+        trimCache()
+    }
+
     private var activeIndex: Int? { tabs.firstIndex { $0.id == activeID } }
     var active: ScanTab? { activeIndex.map { tabs[$0] } }
     var original: Frame? { active?.original }
@@ -414,6 +442,8 @@ final class Workspace: ObservableObject {
             let steps = codes.compactMap { UInt8(exactly: $0).flatMap(FilterStep.init(rawValue:)) }
             if steps.count == codes.count { setChain(steps) }
         }
+        pressure.setEventHandler { [weak self] in self?.releaseMemory() }
+        pressure.activate()
         if let f = Filter(rawValue: stored.string(forKey: "filter") ?? "") { filter = f }
         if let p = Paper(rawValue: stored.string(forKey: "paper") ?? ""), p != .custom { paper = p }
         let n = stored.integer(forKey: "jobs")
@@ -477,12 +507,35 @@ final class Workspace: ObservableObject {
         if panel.runModal() == .OK { load(panel.urls) }
     }
 
-    func select(_ id: UUID) {
+    func select(_ id: UUID, ready: (() -> Void)? = nil) {
         guard task == nil, !cropping, let tab = tabs.first(where: { $0.id == id }) else { return }
-        activeID = id
+        if tab.source == nil {
+            task = "Открытие снимка…"
+            queue.async {
+                let result = Result { () -> ScanTab in
+                    var loaded = tab
+                    try loaded.restore()
+                    return loaded
+                }
+                DispatchQueue.main.async {
+                    self.task = nil
+                    guard let i = self.tabs.firstIndex(where: { $0.id == id }) else { return }
+                    do {
+                        self.tabs[i] = try result.get()
+                        self.select(id, ready: ready)
+                    } catch {
+                        self.trimCache()
+                        self.error = error.localizedDescription
+                    }
+                }
+            }
+            return
+        }
+        activate(id)
         showingBed = false
         lastFile = tab.lastFile
         note = tab.outputNote ?? tab.title
+        ready?()
     }
 
     func cycle(_ delta: Int) {
@@ -502,11 +555,12 @@ final class Workspace: ObservableObject {
         guard task == nil, !cropping, let i = tabs.firstIndex(where: { $0.id == id }) else { return }
         let wasActive = activeID == id
         tabs.remove(at: i)
+        recent.removeAll { $0 == id }
         guard wasActive else { return }
+        activeID = nil
+        lastFile = nil
         cropRect = .zero
         if tabs.isEmpty {
-            activeID = nil
-            lastFile = nil
             showingBed = overview != nil
             note = "Файл закрыт"
         } else {
@@ -536,7 +590,7 @@ final class Workspace: ObservableObject {
     func openPhoto(_ url: URL, frame: Frame) {
         let tab = ScanTab(url: url, frame: frame)
         tabs.append(tab)
-        activeID = tab.id
+        activate(tab.id)
         showingBed = false
     }
 
@@ -557,8 +611,11 @@ final class Workspace: ObservableObject {
         let pending = files.filter { known.insert($0).inserted }
         task = "Открытие файлов…"
         queue.async {
+            var allowance = 8 * 1024 * 1024
             let results = pending.map { url in
-                Result { try autoreleasepool { ScanTab(url: url, frame: try Frame.load(url)) } }
+                Result { try autoreleasepool {
+                    try ScanTab(file: url, allowance: &allowance, selected: url == files.last)
+                } }
             }
             DispatchQueue.main.async {
                 self.task = nil
@@ -574,35 +631,40 @@ final class Workspace: ObservableObject {
                     self.note = "Не удалось открыть файлы"
                     return
                 }
-                self.select(tab.id)
                 let url = tab.url
-                switch button {
-                case .pdf: self.addPage()
-                case .copy:
-                    guard let frame = self.source else { return }
-                    let size = NSSize(width: Double(frame.w)*72/max(1, frame.dpi),
-                                      height: Double(frame.h)*72/max(1, frame.dpi))
-                    let view = NSImageView(frame: NSRect(origin: .zero, size: size))
-                    view.image = NSImage(cgImage: frame.image, size: size)
-                    let info = NSPrintInfo.shared.copy() as! NSPrintInfo
-                    info.horizontalPagination = .fit
-                    info.verticalPagination = .fit
-                    let printJob = NSPrintOperation(view: view, printInfo: info)
-                    printJob.showsPrintPanel = true
-                    printJob.run()
-                case .mail:
-                    guard let service = NSSharingService(named: .composeEmail),
-                          service.canPerform(withItems: [url]) else {
-                        self.error = "Нет почтовой программы. Скан сохранён в выбранной папке."
-                        return
-                    }
-                    service.perform(withItems: [url])
-                default:
-                    if scanned, self.profile != nil {
-                        if self.colorFilter != .color { self.process() }
-                        else if self.exportFormat == .searchable { self.showOCR = true }
-                    }
+                self.select(tab.id) {
+                    self.didOpen(url, button: button, scanned: scanned)
                 }
+            }
+        }
+    }
+
+    private func didOpen(_ url: URL, button: EpsonButton?, scanned: Bool) {
+        switch button {
+        case .pdf: self.addPage()
+        case .copy:
+            guard let frame = self.source else { return }
+            let size = NSSize(width: Double(frame.w)*72/max(1, frame.dpi),
+                              height: Double(frame.h)*72/max(1, frame.dpi))
+            let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+            view.image = NSImage(cgImage: frame.image, size: size)
+            let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+            info.horizontalPagination = .fit
+            info.verticalPagination = .fit
+            let printJob = NSPrintOperation(view: view, printInfo: info)
+            printJob.showsPrintPanel = true
+            printJob.run()
+        case .mail:
+            guard let service = NSSharingService(named: .composeEmail),
+                  service.canPerform(withItems: [url]) else {
+                self.error = "Нет почтовой программы. Скан сохранён в выбранной папке."
+                return
+            }
+            service.perform(withItems: [url])
+        default:
+            if scanned, self.profile != nil {
+                if self.colorFilter != .color { self.process() }
+                else if self.exportFormat == .searchable { self.showOCR = true }
             }
         }
     }
@@ -863,6 +925,7 @@ final class Workspace: ObservableObject {
     }
 
     func suspend() {
+        trimCache(to: 0)
         if batchActive { batchPaused = true }
         request?.cancel()
         backend.interrupt()
@@ -870,6 +933,7 @@ final class Workspace: ObservableObject {
     }
 
     func shutdown() {
+        pressure.cancel()
         backend.interrupt()
         if batchActive { cancelBatch() }
         request?.cancel()
@@ -928,6 +992,7 @@ extension Workspace {
                     self.clearCache()
                     self.projectCache = project.cache
                     self.draft = project.draft
+                    self.recent.removeAll()
                     self.tabs = project.tabs
                     self.activeID = project.activeID
                     self.lastFile = self.active?.url
@@ -961,6 +1026,7 @@ extension Workspace {
         draft = PDFDraft(root: isPrivate ? FileManager.default.temporaryDirectory : PDFDraft.root)
         clearBatch()
         clearCache()
+        recent.removeAll()
         tabs.removeAll()
         activeID = nil
         lastFile = nil

@@ -36,7 +36,7 @@ struct Frame {
         }
     }
 
-    static func load(_ url: URL) throws -> Frame {
+    static func inspect(_ url: URL) throws -> (CGImageSource, Int, Int, Double) {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int,
@@ -44,6 +44,11 @@ struct Frame {
             throw Failure("Не удалось прочитать изображение. Выбери TIFF, JPEG, HEIC или PNG.")
         }
         try validate(w, h)
+        return (src, w, h, (props[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72)
+    }
+
+    static func load(_ url: URL) throws -> Frame {
+        let (src, w, h, dpi) = try inspect(url)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -53,7 +58,7 @@ struct Frame {
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else {
             throw Failure("Не удалось декодировать изображение")
         }
-        return Frame(image: cg, dpi: (props[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72)
+        return Frame(image: cg, dpi: dpi)
     }
 
     func rgb(_ request: ScanRequest) throws -> Data {

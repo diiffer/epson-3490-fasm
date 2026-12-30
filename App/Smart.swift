@@ -105,7 +105,8 @@ struct PageReview: Identifiable {
 
     static func inspect(_ tab: ScanTab, tabs: [ScanTab], job: ScanRequest) throws -> PageReview {
         try job.check()
-        let preview = try Edits().apply(to: tab.source, maxSide: 1280)
+        let source = try tab.readSource()
+        let preview = try Edits().apply(to: source, maxSide: 1280)
         let data = try preview.rgb(job)
         let n = preview.w*preview.h
         var colored = 0, ink = 0, edges = 0, strong = 0
@@ -125,15 +126,16 @@ struct PageReview: Identifiable {
         let kind = colored >= max(6, n/10000) ? "Цветной лист" :
             (ink > n/2 ? "Полутона" : (ink > 0 ? "Текст или графика" : "Светлый лист"))
         let soft = edges >= max(32, n/500) && strong*20 < edges
-        let sample = try signature(tab.source, job)
+        let sample = try signature(source, job)
         let total = sample.reduce(0,+)
         var matches = [String]()
         if total > sample.count {
             for other in tabs where other.id != tab.id {
                 try job.check()
-                guard abs(Double(other.source.w)/Double(other.source.h) /
-                          (Double(tab.source.w)/Double(tab.source.h)) - 1) < 0.01 else { continue }
-                let copy = try signature(other.source, job)
+                let candidate = try other.readSource()
+                guard abs(Double(candidate.w)/Double(candidate.h) /
+                          (Double(source.w)/Double(source.h)) - 1) < 0.01 else { continue }
+                let copy = try signature(candidate, job)
                 guard sample.count == copy.count else { continue }
                 let diff = zip(sample, copy).reduce(0) { $0 + abs($1.0 - $1.1) }
                 if diff*10 <= total { matches.append(other.title) }

@@ -97,7 +97,7 @@ struct ProjectSnapshot {
         defer { try? fm.removeItem(at: folder) }
         for (i,tab) in tabs.enumerated() {
             try job.check()
-            try tab.original.save(folder.appendingPathComponent("tab-\(i).png"))
+            try autoreleasepool { try tab.readOriginal().save(folder.appendingPathComponent("tab-\(i).png")) }
             try tab.output?.save(folder.appendingPathComponent("result-\(i).png"))
         }
         var entries = [SavedJob]()
@@ -190,11 +190,11 @@ struct RestoredProject {
             tab.source = try saved.edits.apply(to: frame)
             tab.edits = saved.edits
             tab.savedEdits = saved.saved
-            tab.history = saved.undo
-            tab.future = saved.redo
+            tab.history = Array(saved.undo.suffix(ScanTab.historyLimit))
+            tab.future = Array(saved.redo.suffix(ScanTab.historyLimit))
             if saved.output {
                 let output = try Frame.load(file("result-\(i).png"))
-                guard output.w == tab.source.w, output.h == tab.source.h else { throw corrupt }
+                guard output.w == tab.source?.w, output.h == tab.source?.h else { throw corrupt }
                 tab.output = output
                 tab.outputSaved = saved.outputSaved
                 tab.outputColor = saved.color
@@ -205,6 +205,7 @@ struct RestoredProject {
             tab.display = saved.display
             tab.fraction = saved.fraction
             tab.zoom = saved.zoom
+            if index.current != i { tab.unload() }
             restored.tabs.append(tab)
             if index.current == i { restored.activeID = tab.id }
         }
