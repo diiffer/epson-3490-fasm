@@ -90,7 +90,14 @@ struct Scanline: App {
         .commands {
             ProjectCommands(model: model, scanner: scanner)
             StudioCommands(model: model, scanner: scanner)
+            GuideCommands()
         }
+        Window("О Scanline",id:"about") {
+            AboutScanline(offline:Self.offline || Self.privateMode)
+        }.windowResizability(.contentSize)
+        Window("Справка Scanline",id:"guide") {
+            Guide()
+        }.defaultSize(width:570,height:560).windowResizability(.contentMinSize)
         Settings { Preferences(model: model, scanner: scanner) }
     }
 }
