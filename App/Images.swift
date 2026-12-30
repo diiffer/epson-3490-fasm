@@ -32,7 +32,7 @@ struct Frame {
 
     static func validate(_ w: Int, _ h: Int) throws {
         guard w > 0, h > 0, w <= limit / 3 / h else {
-            throw Failure("Кадр больше 128 МиБ в RGB. Открой несжатый TIFF через ⇧⌘L или уменьши размер.")
+            throw Failure("Кадр больше 128 МиБ в RGB. Открой TIFF без сжатия или с LZW через ⇧⌘L или уменьши размер.")
         }
     }
 
