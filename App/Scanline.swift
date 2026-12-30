@@ -57,6 +57,16 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
 }
 
 @main
+enum Entry {
+    @MainActor static func main() {
+        let arguments = CommandLine.arguments.dropFirst()
+        if arguments.first == "--cli" {
+            exit(Automation.main(Array(arguments.dropFirst())))
+        }
+        Scanline.main()
+    }
+}
+
 struct Scanline: App {
     @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(Lifecycle.self) var lifecycle
