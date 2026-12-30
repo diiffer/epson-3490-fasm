@@ -2,8 +2,8 @@ import Foundation
 import CoreImage
 
 // Центр и размеры в пикселях исходного снимка, угол по часовой стрелке.
-struct PhotoBox: Identifiable, Equatable {
-    let id = UUID()
+struct PhotoBox: Identifiable, Equatable, Codable {
+    private(set) var id = UUID()
     var center: CGPoint
     var size: CGSize
     var degrees: Double = 0
@@ -122,7 +122,7 @@ struct PhotoRGB {
     }
 }
 
-struct PhotoExport {
+struct PhotoExport: Codable {
     let box: PhotoBox
     let amount: Double
     let format: PhotoFormat

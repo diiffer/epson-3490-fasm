@@ -213,7 +213,7 @@ private struct BatchRow: View {
                 if item.canRetry {
                     Button { model.retryBatch(item.id) } label: { Image(systemName: "arrow.clockwise") }
                         .help(item.status == .blank ? "Включить этот лист" : "Повторить").disabled(locked)
-                } else if item.status == .done, let url = item.destination {
+                } else if item.status == .done, let url = item.destination, FileManager.default.fileExists(atPath: url.path) {
                     Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Image(systemName: "folder") }
                         .help("Показать в Finder")
                 } else { Color.clear }

@@ -129,7 +129,7 @@ enum Paper: String, CaseIterable, Codable {
     }
 }
 
-enum Display: String, CaseIterable {
+enum Display: String, CaseIterable, Codable {
     case original = "Снимок"
     case compare = "Сравнить"
     case filtered = "Результат"
@@ -317,15 +317,15 @@ final class Workspace: ObservableObject {
     @Published var selection = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
     @Published var profiles: ProfileLibrary {
         didSet {
-            if let data = try? JSONEncoder().encode(profiles) { defaults.set(data, forKey: ProfileLibrary.key) }
+            if let data = try? JSONEncoder().encode(profiles) { defaults?.set(data, forKey: ProfileLibrary.key) }
         }
     }
-    @Published var paper = Paper.a4 { didSet { defaults.set(paper.rawValue, forKey: "paper") } }
-    @Published var dpi = 300 { didSet { defaults.set(dpi, forKey: "dpi") } }
-    @Published var filter = Filter.gray { didSet { defaults.set(filter.rawValue, forKey: "filter") } }
-    @Published var chainMode = false { didSet { defaults.set(chainMode, forKey: "chainMode") } }
+    @Published var paper = Paper.a4 { didSet { defaults?.set(paper.rawValue, forKey: "paper") } }
+    @Published var dpi = 300 { didSet { defaults?.set(dpi, forKey: "dpi") } }
+    @Published var filter = Filter.gray { didSet { defaults?.set(filter.rawValue, forKey: "filter") } }
+    @Published var chainMode = false { didSet { defaults?.set(chainMode, forKey: "chainMode") } }
     @Published private(set) var chain: [FilterStep] = [.median, .clean, .binary] {
-        didSet { defaults.set(chain.map { Int($0.rawValue) }, forKey: "filterChain") }
+        didSet { defaults?.set(chain.map { Int($0.rawValue) }, forKey: "filterChain") }
     }
     var selectedSteps: [FilterStep] {
         chainMode ? chain : FilterStep.allCases.filter { $0.filter == filter }
@@ -353,16 +353,16 @@ final class Workspace: ObservableObject {
         setChain(steps)
     }
 
-    @Published var threshold = 128.0 { didSet { defaults.set(threshold, forKey: "threshold") } }
+    @Published var threshold = 128.0 { didSet { defaults?.set(threshold, forKey: "threshold") } }
     @Published var native = false {
         didSet {
-            defaults.set(native, forKey: "native")
+            defaults?.set(native, forKey: "native")
             if native { queue.async { self.backend.stop() } }
         }
     }
     let offline: Bool
     var engineName: String { native ? "Mac" : "FASM" }
-    @Published var jobs = 4 { didSet { defaults.set(jobs, forKey: "jobs") } }
+    @Published var jobs = 4 { didSet { defaults?.set(jobs, forKey: "jobs") } }
     @Published var batch = [BatchItem]()
     @Published var batchOptions = BatchOptions()
     @Published var showBatch = false
@@ -385,13 +385,19 @@ final class Workspace: ObservableObject {
     var visible: Frame? { showingBed ? overview : display == .filtered ? output : source }
 
     @Published var folder: URL {
-        didSet { defaults.set(folder, forKey: "scanFolder") }
+        didSet { defaults?.set(folder, forKey: "scanFolder") }
     }
-    private let defaults: UserDefaults
+    private let defaults: UserDefaults?
+    let isPrivate: Bool
+    @Published private(set) var projectBusy = false
+    private var projectCache: URL?
 
-    init(defaults stored: UserDefaults = .standard, offline: Bool = false) {
+    init(defaults settings: UserDefaults = .standard, offline: Bool = false, privateMode: Bool = false) {
         self.offline = offline
-        defaults = stored
+        isPrivate = privateMode
+        let stored = privateMode ? UserDefaults(suiteName: UUID().uuidString)! : settings
+        defaults = privateMode ? nil : stored
+        if privateMode { draft = PDFDraft(root: FileManager.default.temporaryDirectory) }
         profiles = .read(stored)
         folder = stored.url(forKey: "scanFolder") ?? Self.defaultFolder
         _native = Published(initialValue: offline || stored.bool(forKey: "native"))
@@ -859,6 +865,102 @@ final class Workspace: ObservableObject {
         backend.interrupt()
         if batchActive { cancelBatch() }
         request?.cancel()
-        queue.sync { self.backend.stop(); self.draft.clean() }
+        queue.sync { self.backend.stop(); self.draft.clean(); self.clearCache() }
+    }
+}
+
+extension Workspace {
+    var hasProject: Bool { !tabs.isEmpty || !batch.isEmpty || canClearPDF }
+    var canSaveProject: Bool {
+        hasProject && !projectBusy && !cropping && request == nil && (task == nil || batchPaused)
+    }
+
+    func saveProject(_ url: URL) {
+        guard canSaveProject else { return }
+        let snapshot = ProjectSnapshot(self)
+        let previous = task
+        let job = ScanRequest()
+        request = job
+        projectBusy = true
+        task = "Сохранение проекта…"
+        queue.async {
+            let result = Result { try snapshot.write(to: url, job: job) }
+            DispatchQueue.main.async {
+                self.projectBusy = false
+                self.request = nil
+                self.task = previous
+                do { try result.get(); self.note = "Проект сохранён · \(url.lastPathComponent)" }
+                catch { self.report(error) }
+            }
+        }
+    }
+
+    func loadProject(_ url: URL) {
+        guard !hasProject, task == nil, !cropping else {
+            error = "Сначала сохрани и закрой текущий проект"
+            return
+        }
+        let job = ScanRequest()
+        request = job
+        projectBusy = true
+        task = "Восстановление проекта…"
+        let target = folder, local = native
+        queue.async {
+            let result = Result {
+                try RestoredProject.read(url, folder: target, native: local, temporary: self.isPrivate, job: job)
+            }
+            DispatchQueue.main.async {
+                self.projectBusy = false
+                self.request = nil
+                self.task = nil
+                do {
+                    let project = try result.get()
+                    do { try job.check() } catch { project.clean(); throw error }
+                    self.draft.clean()
+                    self.clearCache()
+                    self.projectCache = project.cache
+                    self.draft = project.draft
+                    self.tabs = project.tabs
+                    self.activeID = project.activeID
+                    self.lastFile = self.active?.url
+                    self.showingBed = false
+                    self.pdfUndo = project.undo
+                    self.pdfRedo = project.redo
+                    self.savedOrder = []
+                    self.replacePages(project.pages, selection: project.selection, history: false)
+                    self.batch = project.batch
+                    self.batchOptions = project.options
+                    self.batchPaused = self.batchActive
+                    self.showBatch = !self.batch.isEmpty
+                    self.showPages = project.showPages && !self.batchActive
+                    if self.batchPaused { self.task = "Очередь на паузе" }
+                    self.note = "Проект восстановлен"
+                    self.series = false
+                } catch { self.report(error) }
+            }
+        }
+    }
+
+    private func clearCache() {
+        if let projectCache { try? FileManager.default.removeItem(at: projectCache) }
+        projectCache = nil
+    }
+
+    func closeProject() {
+        guard !projectBusy, task == nil, !cropping else { return }
+        clearPDF()
+        draft.clean()
+        draft = PDFDraft(root: isPrivate ? FileManager.default.temporaryDirectory : PDFDraft.root)
+        clearBatch()
+        clearCache()
+        tabs.removeAll()
+        activeID = nil
+        lastFile = nil
+        overview = nil
+        showingBed = false
+        showPages = false
+        showBatch = false
+        series = false
+        note = "Проект закрыт"
     }
 }

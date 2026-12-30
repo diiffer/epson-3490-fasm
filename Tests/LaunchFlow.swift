@@ -4,14 +4,14 @@ import AppKit
 @main
 struct LaunchFlow {
     @MainActor static func main() async throws {
-        guard CommandLine.arguments.count == 2 else { fatalError("Expected Scanline.app") }
+        guard CommandLine.arguments.count == 2 || (CommandLine.arguments.count == 3 && CommandLine.arguments.last == "--private") else { fatalError("Expected Scanline.app") }
         let url = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
         guard Bundle(url: url)?.bundleIdentifier == "local.scanline.epson3490" else { fatalError("Unexpected app") }
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         config.activates = false
         config.addsToRecentItems = false
-        config.arguments = ["--offline"]
+        config.arguments = ["--offline"] + (CommandLine.arguments.contains("--private") ? ["--private"] : [])
         config.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
         let running = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
         guard running.bundleURL?.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path else {

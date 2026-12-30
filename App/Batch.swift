@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct BatchOptions {
+struct BatchOptions: Codable {
     var bounds = false
     var deskew = false
     var skipBlank = true
@@ -9,7 +9,7 @@ struct BatchOptions {
 }
 
 struct BatchItem: Identifiable {
-    enum Status: String {
+    enum Status: String, Codable {
         case waiting = "Ожидание"
         case running = "Обработка"
         case done = "Готово"
@@ -80,6 +80,8 @@ struct BatchItem: Identifiable {
             guard !native || photo.amount == 0 else { throw Failure("Восстановление цвета требует FASM") }
             let output = try photo.render(input, backend: backend, job: job, jobs: jobs)
             try job.check()
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try output.save(destination, format: photo.format)
             return .photo(destination, photo.openTab ? try? Frame.load(destination) : nil)
         }
