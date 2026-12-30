@@ -4,7 +4,7 @@ struct ProjectCommands: Commands {
     @ObservedObject var model: Workspace
     @ObservedObject var scanner: Scanner
 
-    private var blocked: Bool { scanner.active || scanner.switching || model.projectBusy || model.cropping }
+    private var blocked: Bool { scanner.active || scanner.switching || model.projectBusy || model.cropping || model.pdfCropping }
     private var sheetOpen: Bool { NSApp.modalWindow != nil || NSApp.mainWindow?.attachedSheet != nil }
 
     var body: some Commands {

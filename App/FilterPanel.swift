@@ -68,7 +68,7 @@ struct FilterPanel: View {
             Divider()
             HStack(spacing: 5) {
                 Button { model.reviewPage() } label: {
-                    Label("Проверить лист", systemImage: "doc.text.magnifyingglass")
+                    Label("Проверить лист", systemImage: "doc.text.magnifyingglass").minimumScaleFactor(0.85)
                 }.help("Цвет, резкость, поворот и похожие открытые страницы")
                 Spacer()
                 Divider().frame(height: 15)

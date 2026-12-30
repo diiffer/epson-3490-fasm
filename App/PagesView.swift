@@ -34,7 +34,10 @@ struct PagesView: View {
     @State private var confirmSplit = false
     @State private var splitMode = PDFSplit.interval
     @State private var splitValue = "1"
-    @State private var cropping = false
+    private var cropping: Bool {
+        get { model.pdfCropping }
+        nonmutating set { model.pdfCropping = newValue }
+    }
     @State private var box = CGRect.zero
     @State private var zoom: CGFloat = 1
     @State private var targeted = false
@@ -43,32 +46,36 @@ struct PagesView: View {
     private var current: SheetPage? { model.pageIndex.map { model.pages[$0] } }
 
     var body: some View {
-        HStack(spacing: 6) {
-            VStack(spacing: 6) {
-                WorkspaceTabs(model: model)
-                thumbnails
-            }.frame(width: 276).disabled(cropping)
-            VStack(spacing: 6) {
-                VStack(spacing: 0) {
-                    toolbar
-                    Divider()
-                    ZStack {
-                        Graphite.canvas
-                        if let current {
-                            PDFCanvas(page: current, zoom: $zoom, cropping: cropping, box: $box)
-                                .id(current.id)
-                        } else { emptyView }
-                    }
-                    .overlay {
-                        if targeted { RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: 2).padding(8) }
-                    }
-                    .dropDestination(for: URL.self) { urls, _ in
-                        guard !cropping, model.task == nil, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
-                        model.importPages(urls)
-                        return true
-                    } isTargeted: { targeted = $0 }
-                }.graphitePanel()
-                footer.graphitePanel()
+        GeometryReader { geo in
+            let width = model.layout.width(geo.size.width)
+            HStack(spacing: 0) {
+                VStack(spacing: 6) {
+                    WorkspaceTabs(model: model)
+                    thumbnails
+                }.frame(width: width).disabled(cropping)
+                PanelGrip(vertical: true, size: width, maximum: min(414,geo.size.width-670), value: $model.layout.sidebar)
+                VStack(spacing: 6) {
+                    VStack(spacing: 0) {
+                        toolbar
+                        Divider()
+                        ZStack {
+                            Graphite.canvas
+                            if let current {
+                                PDFCanvas(page: current, zoom: $zoom, cropping: cropping, box: $box)
+                                    .id(current.id)
+                            } else { emptyView }
+                        }
+                        .overlay {
+                            if targeted { RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: 2).padding(8) }
+                        }
+                        .dropDestination(for: URL.self) { urls, _ in
+                            guard !cropping, model.task == nil, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
+                            model.importPages(urls)
+                            return true
+                        } isTargeted: { targeted = $0 }
+                    }.graphitePanel()
+                    footer.graphitePanel()
+                }
             }
         }
         .onChange(of: model.focusedPage) { _, _ in zoom = 1 }
