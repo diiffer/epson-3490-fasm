@@ -57,23 +57,37 @@ struct ProjectFlow {
         m.batchOptions.skipBlank = false
         m.enqueue(files: [input,input],tabs: [m.active!])
         m.pauseBatch()
+        precondition(m.request != nil && !m.canCloseProject)
+        m.closeProject()
+        precondition(m.batch.count == 3 && m.tabs.count == 1)
         wait { m.request == nil && m.batchPaused }
         precondition(m.batch[0].status == .done && m.batchPending == 2 && m.canSaveProject)
         let first = m.batch[0].destination!
         let original = try Data(contentsOf: first)
         let project = dir.appendingPathComponent("example.scanline")
         m.saveProject(project)
+        precondition(!m.canCloseProject)
         wait { !m.projectBusy }
         precondition(m.error == nil, m.error ?? "Save")
         let index = project.appendingPathComponent("project.json")
         let json = try String(contentsOf: index, encoding: .utf8)
         precondition(!json.contains(dir.path) && !json.contains("file:"))
-        m.cancelBatch()
+        precondition(m.canCloseProject)
         m.closeProject()
+        precondition(!m.hasProject && !m.batchPaused && m.task == nil)
+        print("Close paused queue only between pages and outside project save OK")
         try fm.removeItem(at: input)
         n.loadProject(project)
         wait { !n.projectBusy }
         precondition(n.error == nil && n.batchPaused && n.batchPending == 2, n.error ?? "Queue")
+        let cached = n.active!.url
+        precondition(n.canCloseProject)
+        n.closeProject()
+        precondition(!n.hasProject && n.task == nil && !n.batchPaused && !fm.fileExists(atPath:cached.path))
+        n.loadProject(project)
+        wait { !n.projectBusy }
+        precondition(n.batchPaused && n.batchPending == 2)
+        print("Close and reopen restored paused project OK")
         precondition(n.active?.title == "test.png" && n.active?.history.count == 1 && n.active?.future.count == 1)
         precondition(n.output?.w == 120 && n.output?.h == 240 && n.pages.count == 1)
         let tempTab = n.active!.url
@@ -96,6 +110,33 @@ struct ProjectFlow {
         precondition(!n.hasProject && !fm.fileExists(atPath:tempPage.path) && !fm.fileExists(atPath:tempTab.path))
         precondition(fm.fileExists(atPath:index.path) && fm.fileExists(atPath:first.path))
         print("Pause after page 1, restore, skip completed PNG, resume files and tabs, both histories and privacy OK")
+        let hidden = dir.appendingPathComponent(".scan.png")
+        try frame.save(hidden)
+        m.load([hidden])
+        wait { m.task == nil }
+        let hiddenProject = dir.appendingPathComponent("hidden.scanline")
+        m.saveProject(hiddenProject)
+        wait { !m.projectBusy }
+        n.loadProject(hiddenProject)
+        wait { !n.projectBusy }
+        precondition(n.active?.title == ".scan.png" && n.source?.w == 240 && n.error == nil)
+        n.closeProject()
+        m.closeProject()
+        let manifest = hiddenProject.appendingPathComponent("project.json")
+        let bytes = try Data(contentsOf: manifest)
+        var object = try JSONSerialization.jsonObject(with: bytes) as! [String:Any]
+        var tabs = object["tabs"] as! [[String:Any]]
+        for name in ["", ".", "..", "../x.png", "/x.png", "a/b.png", "a:b.png", "a\0b.png"] {
+            tabs[0]["name"] = name
+            object["tabs"] = tabs
+            try JSONSerialization.data(withJSONObject: object).write(to: manifest)
+            n.error = nil
+            n.loadProject(hiddenProject)
+            wait { !n.projectBusy }
+            precondition(n.error != nil && !n.hasProject)
+        }
+        n.error = nil
+        print("Hidden PNG round trip and invalid project names OK")
         let cancelled = ScanRequest()
         cancelled.cancel()
         let other = dir.appendingPathComponent("cancelled.scanline")

@@ -177,13 +177,14 @@ struct RestoredProject {
         var complete = false
         defer { if !complete { restored.clean() } }
         for (i,saved) in index.tabs.enumerated() {
-            guard !saved.name.isEmpty, !saved.name.hasPrefix("."), !saved.name.contains("/"),
+            guard !saved.name.isEmpty, saved.name != ".", saved.name != "..", !saved.name.contains("/"),
                   !saved.name.contains(":"), !saved.name.contains("\0"), (0...1).contains(saved.fraction),
                   (1...6).contains(saved.zoom), saved.output || saved.display == .original else { throw corrupt }
             for edit in saved.undo + saved.redo + [saved.edits,saved.saved] { try edit.validate() }
             let root = cache.appendingPathComponent(UUID().uuidString)
             try fm.createDirectory(at: root, withIntermediateDirectories: false)
-            let copy = root.appendingPathComponent(saved.name).deletingPathExtension().appendingPathExtension("png")
+            let name = (saved.name as NSString).deletingPathExtension + ".png"
+            let copy = root.appendingPathComponent(name)
             try fm.copyItem(at: file("tab-\(i).png"), to: copy)
             let frame = try Frame.load(copy)
             var tab = ScanTab(url: copy, frame: frame)
