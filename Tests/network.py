@@ -462,7 +462,18 @@ for op in (6, 7):
         assert header.unpack(receive(sock, header.size))[4] == 1
 print("OCR levels, polarity, narrow ranges and strip boundaries OK")
 
+for w, h, start, end, expected in [(1, 1, 0, 0, 0), (103, 65, 0, 0, 51),
+                                    (300, 180, 118, 126, 122), (1600, 127, 920, 928, 924)]:
+    with connect() as sock:
+        row = bytes(80 if start <= x < end else 250 for x in range(w) for _ in range(3))
+        sock.sendall(request(w, h, 16, 4) + row*h)
+        assert receive(sock, 24) == request(w, h, 16, min(4,h), size=16)
+        split, confidence, a, b = struct.unpack("<4i", receive(sock, 16))
+        assert split == expected and (confidence >= 24) == (end > start) and a == b == 0
+print("Book fold, weak contrast, tiny frames and maximum preview width OK")
+
 for packet, code in [
+    (request(1601, 1, op=16), 2), (request(1, 1, op=16, t=1), 1),
     (request(1, 1, op=8, t=1), 1), (request(1, 1, op=8, jobs=9), 1),
     (request(1, 1, op=8, size=1), 1), (request(8192, 8192, op=8), 2),
     (request(1, 1, op=9), 1),

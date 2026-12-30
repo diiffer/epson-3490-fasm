@@ -24,7 +24,7 @@ struct NativeFlow {
         defer { backend.stop() }
         let native = ImageProcessor(backend: nil, jobs: 1, job: job)
         let fasm = ImageProcessor(backend: backend, jobs: 4, job: job)
-        let modes: [ScanRequest.Analysis] = [.bounds,.deskew,.page,.histogram]
+        let modes: [ScanRequest.Analysis] = [.bounds,.deskew,.page,.histogram,.fold]
         let chains = [[]] + FilterStep.allCases.map { [$0] } +
                      [[.automatic,.invert], [.median,.automatic,.clean], [.median,.clean,.binary], [.contrast,.gaussian,.sauvola], [.sobel,.invert,.otsu]]
         var checks = 0
