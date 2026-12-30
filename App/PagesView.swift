@@ -28,6 +28,7 @@ struct WorkspaceTabs: View {
 
 struct PagesView: View {
     @ObservedObject var model: Workspace
+    @State private var editing = false
     @State private var clearing = false
     @State private var splitting = false
     @State private var confirmSplit = false
@@ -76,6 +77,7 @@ struct PagesView: View {
                             titleVisibility: .visible) {
             Button("Очистить черновик", role: .destructive) { model.clearPDF() }
         }
+        .sheet(isPresented: $editing) { EditionPanel(pages: model.pages, initial: model.pageIndex ?? 0) }
         .sheet(isPresented: $splitting, onDismiss: {
             if confirmSplit {
                 confirmSplit = false
@@ -160,8 +162,14 @@ struct PagesView: View {
                         .help("Дублировать").keyboardShortcut("d")
                     Button { model.deletePages() } label: { Image(systemName: "trash") }.help("Удалить из PDF").keyboardShortcut(.delete, modifiers: [])
                 }.disabled(model.selectedPages.isEmpty)
+                Button { editing = true } label: { Image(systemName: "doc.richtext") }
+                    .keyboardShortcut("f").disabled(empty)
+                    .help("Поиск, пометки, подпись, удаление данных и печать (⌘F)")
+                    .accessibilityLabel("Инструменты PDF")
                 Spacer()
                 Menu {
+                    Button("Инструменты PDF…") { editing = true }
+                    Divider()
                     Button("Извлечь выбранные в PDF…") { model.savePDF(extract: true, compress: compress) }
                     Button("Разделить документ…") { splitting = true }
                     Divider()

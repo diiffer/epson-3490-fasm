@@ -30,6 +30,7 @@ run WakeFlow "${core[@]}" App/Scanner.swift
 run ButtonFlow "${core[@]}" App/Scanner.swift
 run EditingFlow "${core[@]}" App/Editing.swift
 run PDFTest "${doc[@]}"
+run EditionFlow "${doc[@]}" App/PDFEdition.swift
 run PDFEditorFlow "${doc[@]}"
 run SearchablePDFTest "${ocr[@]}"
 run OCRFlow "${ocr[@]}"
