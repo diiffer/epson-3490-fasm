@@ -83,7 +83,10 @@ private struct Native {
 
     // Та же точность, что в histogram.asm. Сравнение по трём словам от старшего к младшему.
     private func product(_ delta: UInt64, _ weight: UInt64) -> (UInt64, UInt64, UInt64) {
-        let square = delta.multipliedFullWidth(by: delta)
+        product(delta.multipliedFullWidth(by: delta), weight)
+    }
+
+    private func product(_ square: (high: UInt64, low: UInt64), _ weight: UInt64) -> (UInt64, UInt64, UInt64) {
         let lo = square.low.multipliedFullWidth(by: weight)
         let hi = square.high.multipliedFullWidth(by: weight)
         let (middle, carry) = hi.low.addingReportingOverflow(lo.high)
@@ -108,12 +111,15 @@ private struct Native {
                 ink = sum
             }
         }
-        // Рекомендация вычисляется только на превью до 1600 × 1600.
+        // Полный кадр требует двух слов для дисперсии и трёх для сравнения.
         guard suggest, min(selected, n-selected)*1000 > n else { return (cut, 0) }
         let squares = counts.indices.reduce(0) { $0 + $1*$1*counts[$1] }
-        let variance = squares*n - total*total
-        guard variance >= 9*n*n else { return (cut, 0) }
-        if best.multipliedFullWidth(by: 10*best) >= weight.multipliedFullWidth(by: UInt64(9*variance)) {
+        let a = UInt64(squares).multipliedFullWidth(by: UInt64(n))
+        let b = UInt64(total).multipliedFullWidth(by: UInt64(total))
+        let (low, borrow) = a.low.subtractingReportingOverflow(b.low)
+        let high = a.high - b.high - (borrow ? 1 : 0)
+        guard high > 0 || low >= UInt64(9*n*n) else { return (cut, 0) }
+        if product(best, 10) >= product((high, low), 9*weight) {
             return (cut, 14)
         }
         return (cut, selected*3 < n && total-ink > 175*(n-selected) ? 16 : 15)
@@ -167,6 +173,11 @@ private struct Native {
     }
 
     func filter(_ step: FilterStep, _ p: [UInt8], threshold: UInt8?) throws -> [UInt8] {
+        if step == .automatic {
+            let code = otsu(try bins(p), suggest: true).1
+            guard let choice = FilterStep(rawValue: UInt8(code)), choice != .automatic else { return p }
+            return try filter(choice, p, threshold: nil)
+        }
         var out = p
         var cut = Int(threshold ?? 128), low = 0, high = 255
         if step == .otsu { cut = otsu(try bins(p)).0 }

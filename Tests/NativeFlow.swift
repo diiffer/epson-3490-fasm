@@ -26,7 +26,7 @@ struct NativeFlow {
         let fasm = ImageProcessor(backend: backend, jobs: 4, job: job)
         let modes: [ScanRequest.Analysis] = [.bounds,.deskew,.page,.histogram]
         let chains = [[]] + FilterStep.allCases.map { [$0] } +
-                     [[.median,.clean,.binary], [.contrast,.gaussian,.sauvola], [.sobel,.invert,.otsu]]
+                     [[.automatic,.invert], [.median,.automatic,.clean], [.median,.clean,.binary], [.contrast,.gaussian,.sauvola], [.sobel,.invert,.otsu]]
         var checks = 0
         for (w,h) in [(1,1),(2,9),(17,1),(90,72),(211,130)] {
             let frame = fixture(w,h)
@@ -49,6 +49,9 @@ struct NativeFlow {
         let out = try native.apply(a4, steps: [.contrast,.gaussian,.sauvola], threshold: nil)
         let ref = try fasm.apply(a4, steps: [.contrast,.gaussian,.sauvola], threshold: nil)
         precondition(out.image.dataProvider!.data! as Data == ref.image.dataProvider!.data! as Data)
+        let paper = try native.apply(a4, steps: [.automatic], threshold: nil)
+        let other = try fasm.apply(a4, steps: [.automatic], threshold: nil)
+        precondition(paper.image.dataProvider!.data! as Data == other.image.dataProvider!.data! as Data)
         job.cancel()
         do { _ = try native.apply(a4, steps: [.median], threshold: nil); fatalError("Cancel") }
         catch is CancellationError {}

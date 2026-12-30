@@ -66,8 +66,17 @@ struct PhotoRGB {
     let bins: [[Int]]
     let frame: Frame
 
-    init(_ frame: Frame, backend: Backend, job: ScanRequest, jobs: UInt8) throws {
+    init(_ frame: Frame, backend: Backend?, job: ScanRequest, jobs: UInt8) throws {
         self.frame = frame
+        guard let backend else {
+            var counts = Array(repeating: Array(repeating: 0, count: 256), count: 3)
+            let pixels = try frame.rgb(job)
+            for i in stride(from: 0, to: pixels.count, by: 3) {
+                for channel in 0..<3 { counts[channel][Int(pixels[i + channel])] += 1 }
+            }
+            bins = counts
+            return
+        }
         let data = try job.process(frame.rgb(job), width: frame.w, height: frame.h, jobs: jobs,
                                    threshold: nil, median: false, session: backend.start(job), analysis: .rgb)
         bins = data.withUnsafeBytes { raw in

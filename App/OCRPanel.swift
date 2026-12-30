@@ -262,7 +262,9 @@ struct OCRPanel: View {
         panel.allowedContentTypes = pdf ? [.pdf] : [.plainText]
         panel.directoryURL = model.folder
         let stem = model.showPages ? "Документ" : model.active?.url.deletingPathExtension().lastPathComponent ?? "Снимок"
-        panel.nameFieldStringValue = stem + (pdf ? "-OCR.pdf" : ".txt")
+        if pdf, !model.showPages, let profile = model.profile, profile.output == .searchable {
+            panel.nameFieldStringValue = profile.filename(in: model.folder)
+        } else { panel.nameFieldStringValue = stem + (pdf ? "-OCR.pdf" : ".txt") }
         if panel.runModal() == .OK, let url = panel.url {
             session.export(to: url, pdf: pdf, model: model)
         }

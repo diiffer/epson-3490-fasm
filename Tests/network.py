@@ -257,8 +257,7 @@ def otsu(bins):
     return threshold
 
 
-def check_histogram(w, h, rgb):
-    bins = histogram((77*r + 150*g + 29*b) // 256 for r, g, b in zip(*[iter(rgb)]*3))
+def suggest(bins):
     cut = otsu(bins)
     n = sum(bins)
     dark = sum(bins[:cut])
@@ -271,6 +270,12 @@ def check_histogram(w, h, rgb):
         ink = Fraction(sum(i * bins[i] for i in range(cut)), dark)
         between = dark * light * (paper - ink)**2 / n**2
         choice = 14 if between >= Fraction(9, 10) * variance else 16 if paper > 175 and dark * 3 < n else 15
+    return cut, choice
+
+
+def check_histogram(w, h, rgb):
+    bins = histogram((77*r + 150*g + 29*b) // 256 for r, g, b in zip(*[iter(rgb)]*3))
+    cut, choice = suggest(bins)
     with connect() as sock:
         sock.sendall(request(w, h, 13) + rgb)
         assert receive(sock, 24) == request(w, h, 13, min(h, 4), size=1032)
@@ -316,6 +321,10 @@ def pipeline(w, h, jobs, steps, threshold=135, op=6, rgb=None):
     values = [(77*r + 150*g + 29*b) // 256 for r, g, b in zip(*[iter(rgb)]*3)]
     for code in steps:
         src = values.copy()
+        if code == 23:
+            _, code = suggest(histogram(src))
+            if not code:
+                continue
         if code == 14:
             cut = otsu(histogram(src))
         elif code == 15:
@@ -391,6 +400,11 @@ for value, blank in [(255, 1), (235, 1), (234, 0), (0, 0)]:
         assert struct.unpack("<6i", receive(sock, 24))[5] == blank
 print("Shared queue wrap-around, invalid requests and blank pages OK")
 
+for op in (6, 7):
+    for levels in ([210], [20, 230], [20, 90, 150], [50] + [170]*4 + [240]*5):
+        pipeline(20, 15, 4, (23,), op=op, rgb=bytes(v for v in levels for _ in range(3))*(300//len(levels)))
+    pipeline(41, 13, 8, (3, 23, 22), op=op)
+print("Automatic document profile and chained filters OK")
 check_histogram(1, 1, bytes([210])*3)
 check_histogram(2, 1, bytes([80])*3 + bytes([82])*3)
 check_histogram(2, 1, bytes([20])*3 + bytes([230])*3)
@@ -415,7 +429,7 @@ pipeline(2, 9, 8, (19, 18, 16))
 pipeline(5, 1, 2, (15,), rgb=bytes([137])*15)
 pipeline(2, 3, 4, (14,), rgb=bytes([100])*18)
 pipeline(11, 9, 2, (14, 22, 2), op=7)
-for steps, t in [((14, 0, 0), 1), ((15, 15, 0), 0), ((22, 0, 16), 0), ((23, 0, 0), 0)]:
+for steps, t in [((14, 0, 0), 1), ((15, 15, 0), 0), ((22, 0, 16), 0), ((24, 0, 0), 0)]:
     with connect() as sock:
         sock.sendall(request(1, 1, 6, 1, t) + bytes(steps))
         assert header.unpack(receive(sock, header.size))[4] == 1
