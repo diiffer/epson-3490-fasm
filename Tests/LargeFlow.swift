@@ -2,6 +2,73 @@ import AppKit
 
 @main
 struct LargeFlow {
+    // Одна полоса как у Epson. Явные коды дают проверить и повреждённые потоки.
+    static func compressed(_ codes: [Int], w: Int, bits: Int, predictor: Int = 1) throws -> Data {
+        let spec = TIFFOutput(w: w, h: 1, bits: bits, channels: 3, xDPI: 300, yDPI: 300, forceBig: false)
+        var file = try spec.header()
+        var bytes = Data(count: (codes.count*9+7)/8)
+        for (i,code) in codes.enumerated() {
+            for j in 0..<9 {
+                let bit = 9*i+j
+                bytes[bit/8] |= UInt8((code >> (8-j)) & 1) << (7-bit%8)
+            }
+        }
+        // Сжатие, длина полосы, Predictor вместо необязательной единицы разрешения.
+        func put(_ at: Int, _ value: Int) {
+            file[at] = UInt8(truncatingIfNeeded: value)
+            file[at+1] = UInt8(value >> 8)
+        }
+        put(10+3*12+8,5)
+        put(10+8*12+8,bytes.count)
+        put(10+12*12,317)
+        put(10+12*12+8,predictor)
+        file.append(bytes)
+        return file
+    }
+
+    static func checkLZW() throws {
+        let job = ScanRequest()
+        func decode(_ codes: [Int], bits: Int = 8, predictor: Int = 1) throws -> Data {
+            let bytes = try compressed(codes,w: 2,bits: bits,predictor: predictor)
+            return try TIFFSource(data: bytes).strip(0..<1,rgb: false,job: job)
+        }
+        let rgb16 = [256, 255,1, 0,128, 255,255, 1,0, 1,1, 1,0, 257]
+        let restored = try decode(rgb16, bits: 16, predictor: 2)
+        precondition(restored == Data([255,1,0,128,255,255,0,2,1,129,0,0]))
+        let copied = try decode(rgb16, bits: 16)
+        precondition(copied == Data(rgb16.dropFirst().dropLast().map { UInt8($0) }))
+        let repeated = try decode([256,42,258,259,257])
+        precondition(repeated == Data(repeating:42,count:6))
+        let reset = try decode([256,240,1,12,256,20,255,1,257],predictor:2)
+        precondition(reset == Data([240,1,12,4,0,13]))
+        for broken in [[256,257],[256,258,257],[256,42,259,257],[256,42,258,259],
+                       [256,42,258,259,1,257],[256,42,258,256,258,257],[42,258,259,257]] {
+            do { _ = try decode(broken); fatalError("Invalid LZW") } catch is Failure {}
+        }
+        let stop = ScanRequest()
+        stop.cancel()
+        let input = try compressed(rgb16,w:2,bits:16)
+        do { _ = try TIFFSource(data:input).preview(stop); fatalError("LZW cancel") }
+        catch is CancellationError {}
+
+        // Независимый кодировщик ImageIO. Шум заставляет словарь перейти с 9 на 10–12 бит.
+        let w = 1301, h = 47
+        var state: UInt32 = 3490
+        var data = Data(count: w*h*3)
+        for i in data.indices {
+            state = state &* 1664525 &+ 1013904223
+            data[i] = UInt8(state >> 24)
+        }
+        let frame = try Frame.fromRGB(data,width:w,height:h,dpi:300)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".tiff")
+        defer { try? FileManager.default.removeItem(at:url) }
+        try frame.save(url,format:.tiff)
+        let page = try LargePage.open(url,job:job)
+        let pixels = try page.source.strip(1..<h-1,rgb:true,job:job)
+        precondition(pixels == data.subdata(in: w*3..<(h-1)*w*3))
+        print("TIFF LZW: RGB16 low bits, predictors, dictionary, malformed streams, cancellation and ImageIO OK")
+    }
+
     static func fixture(_ target: URL) throws {
         let w = 6000, h = 7500
         let spec = TIFFOutput(w: w, h: h, bits: 8, channels: 3, xDPI: 600, yDPI: 600, forceBig: false)
@@ -20,6 +87,7 @@ struct LargeFlow {
 
     @MainActor static func main() throws {
         setbuf(stdout, nil)
+        try checkLZW()
         let suite = UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         let offline = CommandLine.arguments.contains("--offline")

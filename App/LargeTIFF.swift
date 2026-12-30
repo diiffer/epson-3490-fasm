@@ -1,7 +1,7 @@
 import AppKit
 import Darwin
 
-// Только несжатые полосы. Все смещения проверяем до чтения из mmap.
+// Несжатые полосы и TIFF LZW. Все смещения проверяем до чтения из mmap.
 private struct TIFFDirectory {
     let data: Data
     let little: Bool
@@ -83,6 +83,8 @@ final class TIFFSource {
     let little: Bool
     private let data: Data
     private let offsets: [Int]
+    private let lengths: [Int]
+    private let compressed, horizontal: Bool
     private let rows: Int
     var stride: Int { w*channels*(bits/8) }
 
@@ -94,24 +96,33 @@ final class TIFFSource {
         let depths = try dir.values(258)
         bits = depths.first ?? 0
         let samples = try dir.values(339)
+        let compression = try dir.value(259,1)
+        let predictor = try dir.value(317,1)
+        compressed = compression == 5
+        horizontal = predictor == 2
         guard (1...200000).contains(w), (1...200000).contains(h),
               channels == 1 || channels == 3, bits == 8 || bits == 16,
               depths == Array(repeating: bits, count: channels),
               samples.isEmpty || samples == Array(repeating: 1, count: channels),
-              try dir.value(259,1) == 1, try dir.value(262) == (channels == 1 ? 1 : 2),
+              (compression == 1 || compressed), try dir.value(262) == (channels == 1 ? 1 : 2),
               try dir.value(266,1) == 1, try dir.value(274,1) == 1,
-              try dir.value(284,1) == 1, try dir.value(317,1) == 1 else {
-            throw Failure("Нужен TIFF без сжатия, RGB или серый, 8 либо 16 бит, с горизонтальными полосами")
+              try dir.value(284,1) == 1, (predictor == 1 || (compressed && horizontal)) else {
+            throw Failure("Нужен TIFF без сжатия или с LZW, RGB или серый, 8 либо 16 бит, с горизонтальными полосами")
         }
         let rowBytes = w*channels*(bits/8)
         rows = min(h,try dir.value(278,h))
         offsets = try dir.values(273)
-        let lengths = try dir.values(279)
+        lengths = try dir.values(279)
         guard rows > 0, offsets.count == (h+rows-1)/rows, lengths.count == offsets.count,
-              h*rowBytes <= data.count else { throw TIFFDirectory.damaged }
+              (compressed ? h*rowBytes <= 32*1024*1024*1024 : h*rowBytes <= data.count) else { throw TIFFDirectory.damaged }
         for i in offsets.indices {
             let expected = min(rows,h-i*rows)*rowBytes
-            guard lengths[i] == expected, offsets[i] <= data.count-expected else { throw TIFFDirectory.damaged }
+            guard lengths[i] > 0, offsets[i] <= data.count-lengths[i] else { throw TIFFDirectory.damaged }
+            if compressed {
+                guard expected <= 16*1024*1024, lengths[i] <= 32*1024*1024 else {
+                    throw Failure("Слишком большая полоса LZW")
+                }
+            } else if lengths[i] != expected { throw TIFFDirectory.damaged }
         }
         xDPI = try dir.density(282)
         yDPI = try dir.density(283)
@@ -120,22 +131,120 @@ final class TIFFSource {
         self.data = data
     }
 
-    private func pixelOffset(_ row: Int) -> Int { offsets[row/rows]+(row%rows)*stride }
+    // Словарь TIFF LZW хранит диапазоны уже распакованных байтов.
+    // Код 256 сбрасывает таблицу, 257 завершает отдельную полосу.
+    private func decode(_ index: Int, job: ScanRequest) throws -> Data {
+        let size = min(rows,h-index*rows)*stride
+        var output = Data(count: size)
+        try data.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
+            try output.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
+                var table = Array(repeating: 0..<0, count: 4096)
+                var pos = offsets[index]
+                let end = pos+lengths[index]
+                var width = 9, next = 258, previous = 0, used = 0
+                var buffer = 0, available = 0
+                var cleared = false
+                while true {
+                    if (pos & 0x3fff) < 2 { try job.check() }
+                    while available < width {
+                        guard pos < end else { throw TIFFDirectory.damaged }
+                        buffer = (buffer << 8) | Int(src[pos])
+                        available += 8
+                        pos += 1
+                    }
+                    available -= width
+                    let code = (buffer >> available) & ((1 << width)-1)
+                    if code == 256 {
+                        cleared = true
+                        next = 258
+                        width = 9
+                        previous = used
+                        continue
+                    }
+                    guard cleared else { throw TIFFDirectory.damaged }
+                    if code == 257 {
+                        guard used == size else { throw TIFFDirectory.damaged }
+                        break
+                    }
+                    let start = used
+                    if code < 256 {
+                        guard used < size else { throw TIFFDirectory.damaged }
+                        dst[used] = UInt8(code)
+                        used += 1
+                    } else {
+                        guard code <= next, previous < used else { throw TIFFDirectory.damaged }
+                        // Если код только создаётся, строка равна предыдущей плюс её первый байт.
+                        let range = code == next ? previous..<used : table[code]
+                        let length = range.count + (code == next ? 1 : 0)
+                        guard length <= size-used else { throw TIFFDirectory.damaged }
+                        for i in range {
+                            dst[used] = dst[i]
+                            used += 1
+                        }
+                        if code == next {
+                            dst[used] = dst[previous]
+                            used += 1
+                        }
+                    }
+                    if previous < start && next < table.count {
+                        table[next] = previous..<(start+1)
+                        next += 1
+                        if width < 12 && next == (1 << width)-1 { width += 1 }
+                    }
+                    previous = start
+                }
+                // Predictor 2 суммирует значения одного канала в пределах строки.
+                guard horizontal else { return }
+                let step = channels*(bits/8)
+                for base in Swift.stride(from: 0, to: size, by: stride) {
+                    try job.check()
+                    if bits == 8 {
+                        for i in base+step..<base+stride { dst[i] &+= dst[i-step] }
+                    } else {
+                        for i in Swift.stride(from: base+step, to: base+stride, by: 2) {
+                            let lo = little ? i : i+1, hi = little ? i+1 : i
+                            let sum = Int(dst[lo]) + Int(dst[lo-step])
+                            dst[lo] = UInt8(truncatingIfNeeded: sum)
+                            dst[hi] &+= dst[hi-step] &+ UInt8(sum >> 8)
+                        }
+                    }
+                }
+            }
+        }
+        return output
+    }
+
+    // В памяти одновременно нужна только одна распакованная полоса.
+    private func withRows(_ range: Range<Int>, step: Int = 1, job: ScanRequest,
+                          body: (UnsafeRawBufferPointer, Int, Int) -> Void) throws {
+        var row = range.lowerBound
+        while row < range.upperBound {
+            try job.check()
+            let index = row/rows
+            let last = min(range.upperBound,(index+1)*rows)
+            let block = compressed ? try decode(index, job: job) : data
+            let offset = compressed ? 0 : offsets[index]
+            try block.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
+                while row < last {
+                    try job.check()
+                    body(src, offset+(row%rows)*stride, row)
+                    row += step
+                }
+            }
+        }
+    }
 
     func preview(_ job: ScanRequest) throws -> Frame {
         let scale = max(1,(max(w,h)+1199)/1200)
         let width = (w+scale-1)/scale, height = (h+scale-1)/scale
         var rgb = Data(count: width*height*3)
-        try data.withUnsafeBytes { (from: UnsafeRawBufferPointer) in
-            try rgb.withUnsafeMutableBytes { (to: UnsafeMutableRawBufferPointer) in
-                for y in 0..<height {
-                    try job.check()
-                    let base = pixelOffset(y*scale)
-                    for x in 0..<width {
-                        let j = base+x*scale*channels*(bits/8)
-                        for c in 0..<3 {
-                            to[3*(y*width+x)+c] = from[j+(channels == 1 ? 0 : c)*(bits/8)+(bits == 16 && little ? 1 : 0)]
-                        }
+        try rgb.withUnsafeMutableBytes { (to: UnsafeMutableRawBufferPointer) in
+            try withRows(0..<h, step: scale, job: job) { from, base, row in
+                let y = row/scale
+                for x in 0..<width {
+                    let j = base+x*scale*channels*(bits/8)
+                    for c in 0..<3 {
+                        to[3*(y*width+x)+c] = from[j+(channels == 1 ? 0 : c)*(bits/8)+(bits == 16 && little ? 1 : 0)]
                     }
                 }
             }
@@ -149,27 +258,23 @@ final class TIFFSource {
         let line = w*bytes*(rgb ? 3 : channels)
         guard range.count*line <= limit else { throw Failure("Превышен размер полосы") }
         var result = Data(count: line*range.count)
-        try data.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
-            try result.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
-                for (i,y) in range.enumerated() {
-                    try job.check()
-                    let start = pixelOffset(y)
-                    let base = i*line
-                    if channels == 1 && rgb {
-                        for x in 0..<w {
-                            for c in 0..<3 {
-                                let j = base+(x*3+c)*bytes
-                                dst[j] = src[start+x*bytes]
-                                if bytes == 2 { dst[j+1] = src[start+x*bytes+1] }
-                            }
+        try result.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
+            try withRows(range, job: job) { src, start, y in
+                let base = (y-range.lowerBound)*line
+                if channels == 1 && rgb {
+                    for x in 0..<w {
+                        for c in 0..<3 {
+                            let j = base+(x*3+c)*bytes
+                            dst[j] = src[start+x*bytes]
+                            if bytes == 2 { dst[j+1] = src[start+x*bytes+1] }
                         }
-                    } else {
-                        dst.baseAddress!.advanced(by: base).copyMemory(from: src.baseAddress!.advanced(by: start),
-                                                                     byteCount: line)
                     }
-                    if !little && bytes == 2 {
-                        for j in Swift.stride(from: base, to: base+line, by: 2) { dst.swapAt(j,j+1) }
-                    }
+                } else {
+                    dst.baseAddress!.advanced(by: base).copyMemory(from: src.baseAddress!.advanced(by: start),
+                                                                 byteCount: line)
+                }
+                if !little && bytes == 2 {
+                    for j in Swift.stride(from: base, to: base+line, by: 2) { dst.swapAt(j,j+1) }
                 }
             }
         }
