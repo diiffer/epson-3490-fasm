@@ -258,6 +258,7 @@ handle_request:
     mov qword [reply_ptr], result
     mov r13d, 16
 .reply:
+    call trim_mapping
     mov eax, 30000
     call set_timeout
     mov byte [param], 0
@@ -350,4 +351,40 @@ transfer:
     ret
 .error:
     stc
+    ret
+
+
+; После wait всех детей оставляем только часть mmap с ответом.
+; r13 — длина ответа, r14 — размер входного RGB.
+trim_mapping:
+    mov rdi, [pixels]
+    cmp [reply_ptr], rdi
+    je .first_buffer
+
+    ; Ответ в Gray или в статическом буфере
+    mov rsi, r14
+    and rsi, -4096
+    jz .done
+    mov eax, 11             ; munmap
+    syscall
+    test rax, rax
+    jnz .done
+    add [pixels], rsi
+    sub [map_size], rsi
+    ret
+
+.first_buffer:
+    ; Цепочка оставила результат в начале RGB
+    lea rdx, [r13 + 4095]
+    and rdx, -4096
+    mov rsi, [map_size]
+    sub rsi, rdx
+    jbe .done
+    add rdi, rdx
+    mov eax, 11
+    syscall
+    test rax, rax
+    jnz .done
+    mov [map_size], rdx
+.done:
     ret

@@ -240,7 +240,7 @@ extension Workspace {
                     if item.tabID != nil && (tab == nil || tab?.edits != item.edits) {
                         throw Failure("Вкладка закрыта или изменена. Добавь снимок заново.")
                     }
-                    return try item.run(frame: tab?.source, job: job, backend: self.backend, draft: draft)
+                    return try item.run(frame: tab?.readSource(), job: job, backend: self.backend, draft: draft)
                 }
             }
             DispatchQueue.main.async {

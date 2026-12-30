@@ -37,6 +37,7 @@ run PDFEditorFlow "${doc[@]}"
 run SearchablePDFTest "${ocr[@]}"
 run OCRFlow "${ocr[@]}"
 run InterfaceFlow "${model[@]}"
+run MemoryFlow "${model[@]}"
 compile ProjectFlow "${model[@]}"
 ./build/check-ProjectFlow --offline
 compile LargeFlow "${model[@]}"

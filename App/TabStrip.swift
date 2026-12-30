@@ -83,10 +83,10 @@ private struct DocumentTab: View {
         HStack(spacing: 4) {
             Button { model.select(tab.id) } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: "photo").foregroundStyle(active ? Graphite.cyan : Graphite.label)
+                    Image(systemName: tab.source == nil ? "arrow.down.circle" : "photo").foregroundStyle(active ? Graphite.cyan : Graphite.label)
                     Text(tab.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 143)
                 }.padding(.leading, 11).frame(height: 36).contentShape(Rectangle())
-            }.help(tab.url.path)
+            }.help(tab.source == nil ? "Снимок загрузится при выборе вкладки" : tab.url.path)
             Button { model.requestClose(tab.id) } label: {
                 Image(systemName: tab.dirty && !hovering ? "circle.fill" : "xmark")
                     .font(.system(size: tab.dirty && !hovering ? 7 : 10, weight: .semibold))
@@ -104,6 +104,8 @@ private struct DocumentTab: View {
             Button("Переименовать файл…") { model.requestRename(tab) }
             Button("Показать в Finder") { NSWorkspace.shared.activateFileViewerSelecting([tab.url]) }
             Divider()
+            Button("Освободить кэш вкладок") { model.releaseMemory() }
+                .disabled(model.task != nil || !model.tabs.contains { $0.id != model.activeID && $0.canUnload })
             Button("Закрыть вкладку") { model.requestClose(tab.id) }
         }
         .draggable(tab.id.uuidString)

@@ -9,8 +9,9 @@ struct BookSpread: Identifiable {
 
     static func find(_ tab: ScanTab, processor: ImageProcessor) throws -> BookSpread {
         try processor.job.check()
-        guard min(tab.source.w,tab.source.h) >= 32 else { throw Failure("Разворот слишком мал") }
-        let preview = try Edits().apply(to: tab.source, maxSide: 1440)
+        let source = try tab.readSource()
+        guard min(source.w,source.h) >= 32 else { throw Failure("Разворот слишком мал") }
+        let preview = try Edits().apply(to: source, maxSide: 1440)
         let v = try processor.analyze(preview, mode: .fold)
         guard v.count == 4, v[0] >= 0, v[0] < preview.w, (0...255).contains(v[1]) else {
             throw Failure("Некорректная координата сгиба")
