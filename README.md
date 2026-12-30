@@ -1,3 +1,5 @@
+# Scanline ![BMSTU · IU5](https://img.shields.io/badge/BMSTU-IU5-0055A4)
+
 ![Scanline для Epson Perfection 3490 Photo](Docs/scanline.svg)
 
 <p align="center"><strong>macOS 14+ · SwiftUI · FASM x86-64 · Vision · PDFKit</strong></p>
@@ -122,29 +124,174 @@ TIFF / PNG / JPEG / HEIC ┘               ↓                  ↓
 
 ## Этапы разработки
 
-| Ветка | Задача |
-| --- | --- |
-| [stage-1](https://github.com/diiffer/epson-3490-fasm/tree/stage-1) | Диагностика Epson |
-| [stage-2](https://github.com/diiffer/epson-3490-fasm/tree/stage-2) | От скана A4 до пикселей |
-| [stage-3](https://github.com/diiffer/epson-3490-fasm/tree/stage-3) | Параллельная обработка строк |
-| [stage-4](https://github.com/diiffer/epson-3490-fasm/tree/stage-4) | Обмен кадрами и медианный фильтр |
-| [stage-5](https://github.com/diiffer/epson-3490-fasm/tree/stage-5) | Первое окно Scanline |
-| [stage-5-edit](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-edit) | Правки снимка |
-| [stage-5-pdf](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-pdf) | Первый многостраничный PDF |
-| [stage-5-ui](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-ui) | Панель инструментов |
-| [stage-5-color](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-color) | Цветокоррекция |
-| [stage-6-bounds](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-bounds) | Поиск границ листа |
-| [stage-6-deskew](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-deskew) | Выравнивание текста |
-| [stage-6-background](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-background) | Удаление фона бумаги |
-| [stage-7-interface](https://github.com/diiffer/epson-3490-fasm/tree/stage-7-interface) | Графитовый интерфейс |
-| [stage-8-buttons](https://github.com/diiffer/epson-3490-fasm/tree/stage-8-buttons) | Кнопки на корпусе Epson |
-| [stage-9-security](https://github.com/diiffer/epson-3490-fasm/tree/stage-9-security) | Изоляция и восстановление |
-| [stage-10-workspace](https://github.com/diiffer/epson-3490-fasm/tree/stage-10-workspace) | Вкладки и настройки |
-| [stage-11-pdf](https://github.com/diiffer/epson-3490-fasm/tree/stage-11-pdf) | Рабочая область PDF |
-| [stage-12-pipeline](https://github.com/diiffer/epson-3490-fasm/tree/stage-12-pipeline) | Цепочки фильтров |
-| [stage-13-batch](https://github.com/diiffer/epson-3490-fasm/tree/stage-13-batch) | Пакетная обработка и серия сканов |
-| [stage-14-enhance](https://github.com/diiffer/epson-3490-fasm/tree/stage-14-enhance) | Гистограмма, автоматический подбор режима и новые фильтры |
-| [stage-15-ocr](https://github.com/diiffer/epson-3490-fasm/tree/stage-15-ocr) | Распознавание русского и английского текста, TXT и PDF с поиском |
-| [stage-17-photos](https://github.com/diiffer/epson-3490-fasm/tree/stage-17-photos) | Разделение печатных фотографий, восстановление цвета, TIFF, JPEG и PNG |
-| [release-checks](https://github.com/diiffer/epson-3490-fasm/tree/release-checks) | Обработка на Mac без Docker, тесты и локальная упаковка |
-| [fix-photo-detection](https://github.com/diiffer/epson-3490-fasm/tree/fix-photo-detection) | Разделение отпечатков при неравномерной яркости фона на Epson |
+**Тесты** — программные проверки на синтетических данных и имитаторах. **Epson** — проверка на Perfection 3490 Photo или обработка реального скана. Нажми на значок, чтобы увидеть результат и версию кода.
+
+**✓** означает, что пройдены все проверки, перечисленные для этой функции в разделе результатов. «Частично» отмечает неполную проверку или исправление в следующей ветке. «Нет данных» означает, что проверка не проводилась или результат не подтверждён. «Не требуется» означает, что проверка на устройстве неприменима. Значки отражают локальные прогоны 30 декабря 2026 года и дополнения, указанные ниже.
+
+### В составе main · 0.17.0
+
+| Ветка | Задача | Тесты |
+| --- | --- | --- |
+| [stage-1](https://github.com/diiffer/epson-3490-fasm/tree/stage-1) | Диагностика Epson | [![Тесты · частично][Тесты-p]](#qa-device) [![Epson · пройдено][Epson-y]](#qa-device) |
+| [stage-2](https://github.com/diiffer/epson-3490-fasm/tree/stage-2) | От скана A4 до пикселей | [![Тесты · пройдено][Тесты-y]](#qa-pixel) [![Epson · пройдено][Epson-y]](#qa-pixel) |
+| [stage-3](https://github.com/diiffer/epson-3490-fasm/tree/stage-3) | Параллельная обработка строк | [![Тесты · пройдено][Тесты-y]](#qa-pixel) [![Epson · частично][Epson-p]](#qa-pixel) |
+| [stage-4](https://github.com/diiffer/epson-3490-fasm/tree/stage-4) | Обмен кадрами и медианный фильтр | [![Тесты · пройдено][Тесты-y]](#qa-pixel) [![Epson · пройдено][Epson-y]](#qa-pixel) |
+| [stage-5](https://github.com/diiffer/epson-3490-fasm/tree/stage-5) | Первое окно Scanline | [![Тесты · частично][Тесты-p]](#qa-device) [![Epson · частично][Epson-p]](#qa-device) |
+| [stage-5-edit](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-edit) | Правки снимка | [![Тесты · пройдено][Тесты-y]](#qa-edit) [![Epson · не требуется][Epson-n]](#qa-edit) |
+| [stage-5-pdf](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-pdf) | Первый многостраничный PDF | [![Тесты · пройдено][Тесты-y]](#qa-pdf) [![Epson · не требуется][Epson-n]](#qa-pdf) |
+| [stage-5-ui](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-ui) | Панель инструментов | [![Тесты · нет данных][Тесты-u]](#qa-edit) [![Epson · не требуется][Epson-n]](#qa-edit) |
+| [stage-5-color](https://github.com/diiffer/epson-3490-fasm/tree/stage-5-color) | Цветокоррекция | [![Тесты · пройдено][Тесты-y]](#qa-edit) [![Epson · не требуется][Epson-n]](#qa-edit) |
+| [stage-6-bounds](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-bounds) | Поиск границ листа | [![Тесты · пройдено][Тесты-y]](#qa-filters) [![Epson · нет данных][Epson-u]](#qa-filters) |
+| [stage-6-deskew](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-deskew) | Выравнивание текста | [![Тесты · пройдено][Тесты-y]](#qa-filters) [![Epson · нет данных][Epson-u]](#qa-filters) |
+| [stage-6-background](https://github.com/diiffer/epson-3490-fasm/tree/stage-6-background) | Удаление фона бумаги | [![Тесты · пройдено][Тесты-y]](#qa-pixel) [![Epson · пройдено][Epson-y]](#qa-pixel) |
+| [stage-7-interface](https://github.com/diiffer/epson-3490-fasm/tree/stage-7-interface) | Графитовый интерфейс | [![Тесты · частично][Тесты-p]](#qa-edit) [![Epson · не требуется][Epson-n]](#qa-edit) |
+| [stage-8-buttons](https://github.com/diiffer/epson-3490-fasm/tree/stage-8-buttons) | Кнопки на корпусе Epson | [![Тесты · пройдено][Тесты-y]](#qa-device) [![Epson · частично][Epson-p]](#qa-device) |
+| [stage-9-security](https://github.com/diiffer/epson-3490-fasm/tree/stage-9-security) | Изоляция и восстановление | [![Тесты · пройдено][Тесты-y]](#qa-device) [![Epson · частично][Epson-p]](#qa-device) |
+| [stage-10-workspace](https://github.com/diiffer/epson-3490-fasm/tree/stage-10-workspace) | Вкладки и настройки | [![Тесты · пройдено][Тесты-y]](#qa-memory) [![Epson · пройдено][Epson-y]](#qa-memory) |
+| [stage-11-pdf](https://github.com/diiffer/epson-3490-fasm/tree/stage-11-pdf) | Рабочая область PDF | [![Тесты · пройдено][Тесты-y]](#qa-pdf) [![Epson · не требуется][Epson-n]](#qa-pdf) |
+| [stage-12-pipeline](https://github.com/diiffer/epson-3490-fasm/tree/stage-12-pipeline) | Цепочки фильтров | [![Тесты · пройдено][Тесты-y]](#qa-pixel) [![Epson · пройдено][Epson-y]](#qa-pixel) |
+| [stage-13-batch](https://github.com/diiffer/epson-3490-fasm/tree/stage-13-batch) | Пакетная обработка и серия сканов | [![Тесты · пройдено][Тесты-y]](#qa-batch) [![Epson · частично][Epson-p]](#qa-batch) |
+| [stage-14-enhance](https://github.com/diiffer/epson-3490-fasm/tree/stage-14-enhance) | Гистограмма, автоматический подбор режима и новые фильтры | [![Тесты · пройдено][Тесты-y]](#qa-pixel) [![Epson · частично][Epson-p]](#qa-pixel) |
+| [stage-15-ocr](https://github.com/diiffer/epson-3490-fasm/tree/stage-15-ocr) | Распознавание русского и английского текста, TXT и PDF с поиском | [![Тесты · пройдено][Тесты-y]](#qa-ocr) [![Epson · пройдено][Epson-y]](#qa-ocr) |
+| [stage-17-photos](https://github.com/diiffer/epson-3490-fasm/tree/stage-17-photos) | Разделение печатных фотографий, восстановление цвета, TIFF, JPEG и PNG | [![Тесты · пройдено][Тесты-y]](#qa-photos) [![Epson · частично][Epson-p]](#qa-photos) |
+| [release-checks](https://github.com/diiffer/epson-3490-fasm/tree/release-checks) | Обработка на Mac без Docker, тесты и локальная упаковка | [![Тесты · частично][Тесты-p]](#qa-package) [![Epson · не требуется][Epson-n]](#qa-package) |
+| [fix-photo-detection](https://github.com/diiffer/epson-3490-fasm/tree/fix-photo-detection) | Разделение отпечатков при неравномерной яркости фона на Epson | [![Тесты · пройдено][Тесты-y]](#qa-photos) [![Epson · пройдено][Epson-y]](#qa-photos) |
+
+### Отдельные ветки и открытые PR
+
+Этапы 18–28 и два исправления пока не входят в `main`. Каждый PR направлен в предыдущую ветку, первый — в `main`. Статусы относятся к указанным ниже проверкам функций в сборках B–D.
+
+| Ветка | Задача | PR | Тесты |
+| --- | --- | --- | --- |
+| [stage-18-profiles](https://github.com/diiffer/epson-3490-fasm/tree/stage-18-profiles) | Профили и шаблоны экспорта | [#15](https://github.com/diiffer/epson-3490-fasm/pull/15) | [![Тесты · пройдено][Тесты-y]](#qa-profiles) [![Epson · частично][Epson-p]](#qa-profiles) |
+| [stage-19-smart](https://github.com/diiffer/epson-3490-fasm/tree/stage-19-smart) | Проверка листа и очистка | [#16](https://github.com/diiffer/epson-3490-fasm/pull/16) | [![Тесты · пройдено][Тесты-y]](#qa-smart) [![Epson · частично][Epson-p]](#qa-smart) |
+| [stage-20-books](https://github.com/diiffer/epson-3490-fasm/tree/stage-20-books) | Разделение книжных разворотов | [#17](https://github.com/diiffer/epson-3490-fasm/pull/17) | [![Тесты · пройдено][Тесты-y]](#qa-book) [![Epson · нет данных][Epson-u]](#qa-book) |
+| [stage-21-large-images](https://github.com/diiffer/epson-3490-fasm/tree/stage-21-large-images) | Большие TIFF и BigTIFF | [#18](https://github.com/diiffer/epson-3490-fasm/pull/18) | [![Тесты · пройдено][Тесты-y]](#qa-large) [![Epson · частично][Epson-p]](#qa-large) |
+| [stage-22-pdf-pro](https://github.com/diiffer/epson-3490-fasm/tree/stage-22-pdf-pro) | Редактирование и удаление данных из PDF | [#19](https://github.com/diiffer/epson-3490-fasm/pull/19) | [![Тесты · пройдено][Тесты-y]](#qa-pdf) [![Epson · не требуется][Epson-n]](#qa-pdf) |
+| [stage-23-projects](https://github.com/diiffer/epson-3490-fasm/tree/stage-23-projects) | Сохранение и восстановление проектов | [#20](https://github.com/diiffer/epson-3490-fasm/pull/20) | [![Тесты · частично][Тесты-p]](#qa-memory) [![Epson · частично][Epson-p]](#qa-memory) |
+| [stage-24-interface](https://github.com/diiffer/epson-3490-fasm/tree/stage-24-interface) | Панели и сочетания клавиш | [#21](https://github.com/diiffer/epson-3490-fasm/pull/21) | [![Тесты · частично][Тесты-p]](#qa-edit) [![Epson · не требуется][Epson-n]](#qa-edit) |
+| [stage-25-automation](https://github.com/diiffer/epson-3490-fasm/tree/stage-25-automation) | CLI и наблюдение за папкой | [#22](https://github.com/diiffer/epson-3490-fasm/pull/22) | [![Тесты · пройдено][Тесты-y]](#qa-profiles) [![Epson · частично][Epson-p]](#qa-profiles) |
+| [stage-26-epson-usb](https://github.com/diiffer/epson-3490-fasm/tree/stage-26-epson-usb) | Диагностика USB на C и FASM | [#23](https://github.com/diiffer/epson-3490-fasm/pull/23) | [![Тесты · пройдено][Тесты-y]](#qa-usb) [![Epson · частично][Epson-p]](#qa-usb) |
+| [stage-27-release](https://github.com/diiffer/epson-3490-fasm/tree/stage-27-release) | Справка и локальная упаковка | [#24](https://github.com/diiffer/epson-3490-fasm/pull/24) | [![Тесты · частично][Тесты-p]](#qa-package) [![Epson · не требуется][Epson-n]](#qa-package) |
+| [stage-28-memory](https://github.com/diiffer/epson-3490-fasm/tree/stage-28-memory) | Загрузка вкладок и управление памятью | [#25](https://github.com/diiffer/epson-3490-fasm/pull/25) | [![Тесты · пройдено][Тесты-y]](#qa-memory) [![Epson · пройдено][Epson-y]](#qa-memory) |
+| [fix-epson-lzw](https://github.com/diiffer/epson-3490-fasm/tree/fix-epson-lzw) | Чтение TIFF Epson с LZW | [#26](https://github.com/diiffer/epson-3490-fasm/pull/26) | [![Тесты · пройдено][Тесты-y]](#qa-large) [![Epson · пройдено][Epson-y]](#qa-large) |
+| [fix-project-pdf](https://github.com/diiffer/epson-3490-fasm/tree/fix-project-pdf) | Очередь на паузе, скрытые файлы и команды PDF | [#27](https://github.com/diiffer/epson-3490-fasm/pull/27) | [![Тесты · пройдено][Тесты-y]](#qa-fix) [![Epson · не требуется][Epson-n]](#qa-fix) |
+
+### На каких сборках проверяли
+
+Ссылки на SHA ведут к сценарию `Tests/check.sh` в проверенной версии. Результаты относятся к функциям в этих сборках. Отдельный полный прогон каждой исторической ветки не выполнялся.
+
+| Сборка | Коммит | Итог |
+| --- | --- | --- |
+| A · `main` | [`6c400c4`](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/check.sh) | Полный программный прогон, запуск приложения и обработка двух сканов A4. |
+| B · `stage-28-memory` | [`75300af`](https://github.com/diiffer/epson-3490-fasm/blob/75300afbbf55c31002dd9977425a6f86a678dddf/Tests/check.sh) | Проверки на Epson. После тайм-аута сетевой блок прошёл повторно, остальные тесты запускались отдельно. Ошибка чтения RGB16 устранена в C. |
+| C · `fix-epson-lzw` | [`82c316d`](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/check.sh) | Полный прогон с кодом выхода 0 и повторный скан RGB16 после исправления LZW. |
+| D · `fix-project-pdf` | [`1b57dbf`](https://github.com/diiffer/epson-3490-fasm/blob/1b57dbfabc162e9f50e42f5c52a5ea47c84b5a75/Tests/check.sh) | Полный прогон с кодом выхода 0, включая четыре регрессии проектов и PDF. 130 сравнений Swift и FASM относятся ко всему набору. |
+
+### Результаты по функциям
+
+Тестовая система — macOS 27.0.1 на Apple Silicon, Swift 6.4.4 и Linux AMD64 в Docker. Нажми на название теста, чтобы открыть его код. Сами снимки и распознанный текст не публикуются.
+
+<a id="qa-device"></a>
+
+**Устройство и сеансы**
+
+[WakeFlow](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/WakeFlow.swift), [ButtonFlow](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/ButtonFlow.swift) и [SessionFlow](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/SessionFlow.swift) прошли на имитаторе и в изолированном контейнере. В A и B проверены по три цикла программной приостановки и восстановления сеанса с драйвером. В сборке B [ScanFlow](https://github.com/diiffer/epson-3490-fasm/blob/75300afbbf55c31002dd9977425a6f86a678dddf/Tests/ScanFlow.swift) получил обзор 612 × 842, отменил проход и отсканировал два A4 при 300 dpi. После переподключения в простое сеанс открылся снова. Со второй попытки пришли все четыре события кнопок. Действия по кнопкам, физический сон Mac и отключение во время движения не проверялись.
+
+<a id="qa-pixel"></a>
+
+**Пиксели и фильтры**
+
+В A прошли [проверки PPM](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/test.sh), [обмен с сервером](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/AppFlow.swift) и [проверки цепочек](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/network.py). На двух реальных листах 2480 × 3508 в A и B Swift и FASM совпали попиксельно в трёх режимах — серый, медиана → фон → порог, контраст → Гаусс → Саувола. На Epson использовали четыре исполнителя. Остальные режимы параллелизма и фильтры проверялись программно.
+
+<a id="qa-edit"></a>
+
+**Редактор и интерфейс**
+
+В A прошли [кадрирование, поворот и цвет](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/EditingFlow.swift). Локальная сборка запустилась и штатно закрылась. Визуальная проверка всего интерфейса не проводилась. Для ранних панелей нет отдельного протокола визуальной приёмки. В B проверены раскладка, палитра и горячие клавиши. Две ошибки команд PDF исправлены в D.
+
+<a id="qa-filters"></a>
+
+**Границы и наклон**
+
+В A [AppFlow](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/AppFlow.swift) проверил поиск рамки, угол наклона и очистку фона. [NativeFlow](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/NativeFlow.swift) сравнил результаты Swift и FASM. Отдельной оценки точности рамки и угла на реальном листе нет.
+
+<a id="qa-pdf"></a>
+
+**Работа с PDF**
+
+В A прошли [сборка и восстановление](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/PDFTest.swift), [порядок страниц и правки](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/PDFEditorFlow.swift). В C [EditionFlow](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/EditionFlow.swift) проверил закладки, аннотации и удаление данных из растровой копии с контролем пикселей и объектов. Исходный документ остался без изменений.
+
+<a id="qa-batch"></a>
+
+**Очередь**
+
+[BatchFlow](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/BatchFlow.swift) проверил порядок файлов, пропуск пустой страницы, паузу, продолжение и отмену. В B после отмены прошли два физических сканирования. Полная серия из десяти листов в этот прогон не входила.
+
+<a id="qa-ocr"></a>
+
+**Распознавание и поиск**
+
+В A прошли [OCR русского и английского текста](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/OCRFlow.swift) и [экспорт PDF с поиском](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/SearchablePDFTest.swift). На двух сканах в A и B распознано по 26 строк. Все 15 выбранных из результата OCR слов нашлись на нужных страницах в каждой сборке. Точность расшифровки вручную не оценивалась.
+
+<a id="qa-photos"></a>
+
+**Печатные фотографии**
+
+В A прошли [поиск рамок и экспорт](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/PhotoFlow.swift). В [отдельной проверке на Epson](Docs/release.md#совместимость-и-выпуск) два отпечатка после исправления дали две рамки. Проверены TIFF, JPEG и PNG. По краям может оставаться фон. Фотографии в декабрьской проверке A–D заново не сканировали.
+
+<a id="qa-profiles"></a>
+
+**Профили и автоматизация**
+
+В C прошли [профили](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/ProfileFlow.swift) и [проверки CLI](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/automation.sh), включая недописанный файл, замену папки и остановку наблюдения. В B профиль документа на реальном скане создал PDF и PNG. PNG из Swift и FASM совпали побайтно. Все профили на бумаге не проверялись.
+
+<a id="qa-smart"></a>
+
+**Проверка листа**
+
+[SmartFlow](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/SmartFlow.swift) проверил ориентацию, резкость, очистку и дубликаты. В B на двух физических сканах обнаружен один дубль, выполнена очистка. Все четыре ориентации проверены на синтетике.
+
+<a id="qa-book"></a>
+
+**Развороты**
+
+В C [BookFlow](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/BookFlow.swift) проверил сгиб, порядок страниц, тень, наклон, нумерацию и отмену. Реальный разворот книги не проверялся.
+
+<a id="qa-large"></a>
+
+**Большие изображения**
+
+[LargeFlow](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/LargeFlow.swift) прошёл на Mac и FASM. Проверены BigTIFF со смещением за 4 ГиБ и 32 синтетические пары TIFF с LZW. В B драйвер Epson записал RGB16 с LZW, но приложение не открыло снимок. В C повторный захват A4 при 300 dpi прошёл. В Gray16 совпали все 8 699 840 пикселей с независимым расчётом, а файлы Swift и FASM совпали побайтно.
+
+<a id="qa-usb"></a>
+
+**Диагностика USB**
+
+В [имитаторе](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/epson.c) проверены ответы устройства и короткие блоки. В B прочитаны дескрипторы Epson и обнаружена пара bulk IN/OUT. Низкоуровневый обмен INQUIRY в эту проверку не входил.
+
+<a id="qa-package"></a>
+
+**Сборка и выпуск**
+
+В B и C проверены [отказ при изменённой сборке](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/provenance.sh), локальная подпись, ZIP и [запуск с DMG](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/dmg.sh). В B проверено меню. Установка на другом Mac, Developer ID и нотариализация не подтверждены.
+
+<a id="qa-memory"></a>
+
+**Вкладки, проекты и память**
+
+В A прошёл [WorkspaceFlow](https://github.com/diiffer/epson-3490-fasm/blob/6c400c49169f19f259dd1e6cb1be8374e18d76b4/Tests/WorkspaceFlow.swift). В B и C [MemoryFlow](https://github.com/diiffer/epson-3490-fasm/blob/82c316d33c9b8f5cc1f583eb3b99cc3c41202605/Tests/MemoryFlow.swift) проверил выгрузку, повторное открытие и освобождение изображений. В B на двух сканах сохранён и восстановлен проект с результатом обработки. После очистки кэша оба снимка загрузились снова. Дополнительные сценарии закрытия проекта проверены в D.
+
+<a id="qa-fix"></a>
+
+**Исправления проектов и PDF**
+
+В D [ProjectFlow](https://github.com/diiffer/epson-3490-fasm/blob/1b57dbfabc162e9f50e42f5c52a5ea47c84b5a75/Tests/ProjectFlow.swift) проверил закрытие приостановленной очереди и восстановление скрытых файлов, а [InterfaceFlow](https://github.com/diiffer/epson-3490-fasm/blob/1b57dbfabc162e9f50e42f5c52a5ea47c84b5a75/Tests/InterfaceFlow.swift) — открытие во вкладке PDF и сброс обрезки при выходе. Эти проверки относятся к исправлению после этапов 23 и 24.
+
+[Тесты-y]: https://img.shields.io/badge/%D0%A2%D0%B5%D1%81%D1%82%D1%8B-%E2%9C%93-22863a?labelColor=35465B
+[Тесты-p]: https://img.shields.io/badge/%D0%A2%D0%B5%D1%81%D1%82%D1%8B-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D0%BE-a26000?labelColor=35465B
+[Тесты-u]: https://img.shields.io/badge/%D0%A2%D0%B5%D1%81%D1%82%D1%8B-%D0%BD%D0%B5%D1%82%20%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-686f78?labelColor=35465B
+[Epson-y]: https://img.shields.io/badge/Epson-%E2%9C%93-22863a?labelColor=0055A4
+[Epson-p]: https://img.shields.io/badge/Epson-%D1%87%D0%B0%D1%81%D1%82%D0%B8%D1%87%D0%BD%D0%BE-a26000?labelColor=0055A4
+[Epson-u]: https://img.shields.io/badge/Epson-%D0%BD%D0%B5%D1%82%20%D0%B4%D0%B0%D0%BD%D0%BD%D1%8B%D1%85-686f78?labelColor=0055A4
+[Epson-n]: https://img.shields.io/badge/Epson-%D0%BD%D0%B5%20%D1%82%D1%80%D0%B5%D0%B1%D1%83%D0%B5%D1%82%D1%81%D1%8F-545962?labelColor=0055A4
