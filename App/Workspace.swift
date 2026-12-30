@@ -372,6 +372,7 @@ final class Workspace: ObservableObject {
     var batchID = UUID()
     @Published var note = "Готово к работе"
     @Published var error: String?
+    @Published var largePage: LargePage?
     @Published var book: BookSpread?
     @Published var review: PageReview?
     @Published var task: String?
@@ -527,6 +528,11 @@ final class Workspace: ObservableObject {
 
     func load(_ urls: [URL], button: EpsonButton? = nil, scanned: Bool = false) {
         guard !urls.isEmpty, task == nil, !cropping else { return }
+        if urls.count == 1, let url = urls.first, ["tif","tiff"].contains(url.pathExtension.lowercased()),
+           let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > limit {
+            openLarge(url)
+            return
+        }
         if urls.contains(where: { $0.pathExtension.lowercased() == "pdf" }) {
             showPages = true
             importPages(urls)
@@ -587,14 +593,20 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func capture(_ scanner: Scanner, overviewOnly: Bool, button: EpsonButton? = nil) {
+    func capture(_ scanner: Scanner, overviewOnly: Bool, button: EpsonButton? = nil, bits: Int = 8) {
         let area = paper.rect(bed: scanner.bed, selection: selection)
+        var strips = false
         do {
             if !overviewOnly {
-                try Frame.validate(Int(ceil(area.width * CGFloat(dpi))), Int(ceil(area.height * CGFloat(dpi))))
+                let bytes = try Frame.captureBytes(Int(ceil(area.width * CGFloat(dpi))),
+                                                   Int(ceil(area.height * CGFloat(dpi))), bits: bits)
+                strips = bits == 16 || bytes > limit
+                if strips && (series || button != nil || batchActive) {
+                    throw Failure("Для TIFF по полосам используй одиночное сканирование из приложения")
+                }
             }
         } catch { report(error); return }
-        scanner.capture(area: overviewOnly ? nil : area, dpi: dpi, folder: folder) { result in
+        scanner.capture(area: overviewOnly ? nil : area, dpi: dpi, folder: folder, bits: bits) { result in
             do {
                 switch try result.get() {
                 case .overview(let frame):
@@ -604,7 +616,10 @@ final class Workspace: ObservableObject {
                     self.zoom = 1
                     self.note = "Выдели нужную область мышью"
                 case .file(let url):
-                    if self.series && (button == nil || button == .start) {
+                    if strips {
+                        self.lastFile = url
+                        self.openLarge(url)
+                    } else if self.series && (button == nil || button == .start) {
                         self.enqueue(files: [url])
                     } else { self.load([url], button: button, scanned: true) }
                 }

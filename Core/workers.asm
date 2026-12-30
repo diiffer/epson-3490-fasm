@@ -175,6 +175,8 @@ end if
 ; rdi — первый пиксель, rsi — количество пикселей
 process_pixels:
 if defined SERVER
+    cmp byte [operation], GRAY16
+    je .wide
     CHAIN = -3
     cmp dword [level], CHAIN
     je process_step
@@ -198,6 +200,16 @@ end if
     jmp threshold
 .done:
     ret
+
+if defined SERVER
+.wide:
+    mov rdx, rsi
+    add rdi, rdi
+    lea rsi, [rdi + rdi*2]
+    add rsi, [pixels]
+    add rdi, [gray]
+    jmp grayscale16
+end if
 
 ; Переводим свою полосу и соседние строки в отдельный буфер Gray8
 filter_rows:

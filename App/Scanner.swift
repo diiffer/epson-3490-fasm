@@ -109,6 +109,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     private var file: URL?
     private var region: CGRect?
     private var resolution = 300
+    private var depth = 8
     private var result: Result<Capture, Error>?
     private var completion: ((Result<Capture, Error>) -> Void)?
     @Published var connected = false
@@ -161,7 +162,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
     }
 
     // nil означает обзор. Остальные координаты заданы в дюймах.
-    func capture(area: CGRect?, dpi: Int, folder: URL,
+    func capture(area: CGRect?, dpi: Int, folder: URL, bits: Int = 8,
                  completion: @escaping (Result<Capture, Error>) -> Void) {
         guard let s = device, connected, !active, !switching else {
             completion(.failure(Failure("Сканер отключён или занят")))
@@ -169,6 +170,7 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
         }
         region = area
         resolution = dpi
+        depth = bits
         target = folder
         self.completion = completion
         began = false
@@ -273,19 +275,20 @@ final class Scanner: NSObject, ObservableObject, ICDeviceBrowserDelegate, ICScan
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         u.pixelDataType = .RGB
-        guard u.supportedResolutions.contains(resolution), u.supportedBitDepths.contains(8) else {
-            throw Failure("Выбери доступное разрешение RGB8")
+        guard u.supportedResolutions.contains(resolution), u.supportedBitDepths.contains(depth) else {
+            throw Failure("Проверь разрешение и поддержку RGB\(depth) сканером")
         }
         let clipped = area.intersection(CGRect(origin: .zero, size: bed))
         guard !clipped.isEmpty else { throw Failure("Выдели область на обзоре") }
-        u.bitDepth = .depth8Bits
+        u.bitDepth = depth == 16 ? .depth16Bits : .depth8Bits
         u.resolution = resolution
         u.scanArea = clipped
         let w = Int(ceil(u.scanArea.width * CGFloat(u.resolution)))
         let h = Int(ceil(u.scanArea.height * CGFloat(u.resolution)))
-        try Frame.validate(w, h)
+        let bytes = try Frame.captureBytes(w,h,bits: depth)
+        guard u.bitDepth.rawValue == depth else { throw Failure("Сканер изменил глубину цвета") }
         if let free = try folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
-           free < w*h*3 + 1024*1024 { throw Failure("Недостаточно места для TIFF") }
+           free < bytes + max(1024*1024,bytes/8) { throw Failure("Недостаточно места для TIFF") }
         s.transferMode = .fileBased
         s.downloadsDirectory = folder
         s.documentName = "Scan-" + UUID().uuidString

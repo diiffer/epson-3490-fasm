@@ -1,4 +1,5 @@
 HEADER_SIZE = 24
+GRAY16 = 9
 PHOTOS = 14
 RGB_INFO = 15
 BOOK_FOLD = 16
@@ -43,6 +44,8 @@ handle_request:
 .mode:
     mov dword [level], -1
     cmp byte [operation], BATCH
+    je .size
+    cmp byte [operation], GRAY16
     je .size
     cmp byte [operation], BOOK_FOLD
     je .size
@@ -108,6 +111,13 @@ handle_request:
     ja .large
     mov r13, rax
     lea r14, [rax*3]
+    cmp byte [operation], GRAY16
+    jne .length
+    add r14, r14
+    cmp r14, MAX_INPUT
+    ja .large
+    add r13, r13
+.length:
     cmp [length_bytes], r14d
     jne .invalid
 
@@ -133,7 +143,7 @@ handle_request:
     call check_steps
     jc .invalid
 .allocate:
-    ; Один mmap для RGB и Gray8
+    ; Один mmap для RGB и серого, 8 или 16 бит на канал
     lea rsi, [r13 + r14]
     cmp byte [operation], BATCH
     jne .map

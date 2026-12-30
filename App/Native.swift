@@ -290,3 +290,36 @@ private struct Native {
         return out
     }
 }
+
+extension ImageProcessor {
+    func strip(_ rgb: Data, width w: Int, height h: Int, bits: Int, step: FilterStep?) throws -> Data {
+        guard bits == 8 || (bits == 16 && step == nil), w > 0, h > 0, w <= limit/3/(bits/8)/h,
+              rgb.count == w*h*3*(bits/8) else { throw Failure("Некорректная полоса RGB") }
+        try job.check()
+        if let backend {
+            return try job.process(rgb, width: w, height: h, jobs: jobs, threshold: nil, median: false,
+                                   session: backend.start(job), pipeline: step.map { [$0] }, wide: bits == 16)
+        }
+        let native = Native(w: w, h: h, job: job)
+        if bits == 8 {
+            let pixels = try native.gray(rgb)
+            if let step { return try Data(native.filter(step, pixels, threshold: nil)) }
+            return Data(pixels)
+        }
+        var result = Data(count: w*h*2)
+        try rgb.withUnsafeBytes { src in
+            try result.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
+                for i in 0..<w*h {
+                    if i%16384 == 0 { try job.check() }
+                    let j = i*6
+                    let r = Int(src.loadUnaligned(fromByteOffset: j, as: UInt16.self).littleEndian)
+                    let g = Int(src.loadUnaligned(fromByteOffset: j+2, as: UInt16.self).littleEndian)
+                    let b = Int(src.loadUnaligned(fromByteOffset: j+4, as: UInt16.self).littleEndian)
+                    let v = UInt16((77*r+150*g+29*b) >> 8)
+                    dst.storeBytes(of: v.littleEndian, toByteOffset: i*2, as: UInt16.self)
+                }
+            }
+        }
+        return result
+    }
+}

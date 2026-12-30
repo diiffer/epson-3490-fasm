@@ -11,6 +11,7 @@ extrn clean_paper
 extrn find_bounds
 extrn find_photos
 extrn rgb_histogram
+extrn grayscale16
 extrn grayscale
 extrn threshold
 SERVER = 1

@@ -472,11 +472,23 @@ for w, h, start, end, expected in [(1, 1, 0, 0, 0), (103, 65, 0, 0, 51),
         assert split == expected and (confidence >= 24) == (end > start) and a == b == 0
 print("Book fold, weak contrast, tiny frames and maximum preview width OK")
 
+for jobs in (1, 2, 4, 8):
+    for w,h in [(1, 1), (39, 21)]:
+        values = [((k*15317+255)&65535) for k in range(w*h*3)]
+        values[:3] = [65535]*3
+        data = struct.pack("<%dH"%len(values), *values)
+        with connect() as sock:
+            sock.sendall(request(w,h,9,jobs,size=len(data)) + data)
+            assert receive(sock,24) == request(w,h,9,min(jobs,h),size=w*h*2)
+            result = struct.unpack("<%dH"%(w*h), receive(sock,w*h*2))
+            assert list(result) == [(77*r+150*g+29*b)//256 for r,g,b in zip(*[iter(values)]*3)]
+print("RGB16 and Gray16 preserve low bytes and worker boundaries OK")
+
 for packet, code in [
     (request(1601, 1, op=16), 2), (request(1, 1, op=16, t=1), 1),
     (request(1, 1, op=8, t=1), 1), (request(1, 1, op=8, jobs=9), 1),
     (request(1, 1, op=8, size=1), 1), (request(8192, 8192, op=8), 2),
-    (request(1, 1, op=9), 1),
+    (request(1, 1, op=9), 1), (request(8192, 4096, op=9, size=8192*4096*6), 2),
     (request(1601, 1, op=14), 2), (request(1, 1601, op=15), 2),
     (request(1601, 1, op=13), 2), (request(1, 1, op=13, t=1), 1),
     (request(1, 1, magic=b"XXXX"), 1), (request(1, 1, version=1), 1),
