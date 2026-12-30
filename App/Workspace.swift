@@ -139,7 +139,9 @@ final class Workspace: ObservableObject {
     private(set) var draft = PDFDraft()
     @Published private(set) var pages = [SheetPage]()
     @Published private(set) var pdfChanged = false
-    @Published var showPages = false
+    @Published var showPages = false {
+        didSet { if !showPages && pdfCropping { pdfCropping = false } }
+    }
     @Published var showOCR = false
     @Published var showPhotos = false
     @Published var selectedPages = Set<UUID>()
@@ -260,12 +262,18 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func openPDF(alternating: Bool = false, reverse: Bool = false) {
+    var chooseFiles: (String?) -> [URL] = { prompt in
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.pdf, .png, .jpeg, .tiff, .heic]
+        panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.prompt = alternating ? "Чередовать" : "Добавить"
-        if panel.runModal() == .OK { importPages(panel.urls, alternating: alternating, reverse: reverse) }
+        if let prompt { panel.prompt = prompt }
+        return panel.runModal() == .OK ? panel.urls : []
+    }
+
+    func openPDF(alternating: Bool = false, reverse: Bool = false) {
+        let urls = chooseFiles(alternating ? "Чередовать" : "Добавить")
+        importPages(urls, alternating: alternating, reverse: reverse)
     }
 
     func exportParts(mode: PDFSplit? = nil, value: String = "", format: String = "pdf") {
@@ -500,11 +508,7 @@ final class Workspace: ObservableObject {
     }
 
     func open() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.pdf, .png, .jpeg, .tiff, .heic]
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
-        if panel.runModal() == .OK { load(panel.urls) }
+        load(chooseFiles(nil))
     }
 
     func select(_ id: UUID, ready: (() -> Void)? = nil) {
@@ -1019,8 +1023,14 @@ extension Workspace {
         projectCache = nil
     }
 
+    var canCloseProject: Bool {
+        !projectBusy && !cropping && !pdfCropping && request == nil && !batchStopping &&
+        (batchActive ? batchPaused : task == nil)
+    }
+
     func closeProject() {
-        guard !projectBusy, task == nil, !cropping else { return }
+        guard canCloseProject else { return }
+        if batchActive { cancelBatch() }
         clearPDF()
         draft.clean()
         draft = PDFDraft(root: isPrivate ? FileManager.default.temporaryDirectory : PDFDraft.root)

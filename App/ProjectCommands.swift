@@ -39,7 +39,7 @@ struct ProjectCommands: Commands {
                 alert.addButton(withTitle: "Отмена")
                 alert.addButton(withTitle: "Закрыть проект").hasDestructiveAction = true
                 if alert.runModal() == .alertSecondButtonReturn { model.closeProject() }
-            }.disabled(blocked || model.task != nil)
+            }.disabled(blocked || !model.canCloseProject)
             Divider()
             Button("Новое приватное окно…") {
                 guard !sheetOpen else { return }

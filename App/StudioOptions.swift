@@ -95,7 +95,9 @@ extension Workspace {
         case .palette: showPalette = true
         case .scan: showPages = false
         case .pdf: showPages = true
-        case .open: open()
+        case .open:
+            if showPages { openPDF() }
+            else { open() }
         case .queue: showBatch.toggle()
         case .fit: zoom = 1
         case .book: findBook()
