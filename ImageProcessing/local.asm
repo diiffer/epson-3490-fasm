@@ -6,6 +6,13 @@ SHARP = 17
 SOBEL = 19
 MINIMUM = 20
 INVERT = 22
+DUST = 24
+BLEED = 25
+DARK = 96
+PAPER = 220
+LIGHT = 185
+WHITE = 240
+SPREAD = 12
 
 RADIUS = 7
 WINDOW = RADIUS * 2 + 1
@@ -95,6 +102,10 @@ local_filter:
     movzx r15d, byte [rsi + r8*2 - 1]
     movzx edx, byte [rsi + r8*2]
     movzx ecx, byte [rsi + r8*2 + 1]
+    cmp r10d, DUST
+    je .dust
+    cmp r10d, BLEED
+    je .bleed
     cmp r10d, SOBEL
     je .sobel
     cmp r10d, MINIMUM
@@ -113,6 +124,37 @@ local_filter:
     lea eax, [ebp + eax*2]
     lea eax, [ebx + eax*2]
     shr eax, 4
+    jmp .store
+; Только одиночная точка на светлой бумаге
+.dust:
+    cmp eax, DARK
+    ja .store
+    mov eax, 255
+    extreme cmova
+    cmp eax, PAPER
+    jae .store
+    mov al, [rsi + r8]
+    jmp .store
+
+; Осветляем ровную тень, не трогаем перепады яркости
+.bleed:
+    cmp eax, LIGHT
+    jb .store
+    cmp eax, WHITE
+    jae .store
+    extreme cmova
+    push rax
+    movzx eax, byte [rsi + r8]
+    extreme cmovb
+    pop rdx
+    sub eax, edx
+    cmp eax, SPREAD
+    movzx eax, byte [rsi + r8]
+    ja .store
+    mov edx, 255
+    sub edx, eax
+    shr edx, 2
+    add eax, edx
     jmp .store
 .sharp:
     lea eax, [eax + eax*4]

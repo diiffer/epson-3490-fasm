@@ -22,7 +22,7 @@ run() {
 }
 core=(App/{Images,ScanProtocol}.swift)
 doc=("${core[@]}" App/{Document,PDFTools}.swift)
-model=("${doc[@]}" App/{Backend,Batch,Editing,Scanner,Workspace,ScanTab,Photos,Native,Profiles}.swift)
+model=("${doc[@]}" App/{Backend,Batch,Editing,Scanner,Workspace,ScanTab,Photos,Native,Profiles,Smart}.swift)
 ocr=("${doc[@]}" App/{Backend,Editing,OCR,SearchablePDF}.swift)
 run StorageFlow "${core[@]}"
 run SessionFlow App/{Backend,ScanProtocol}.swift
@@ -33,6 +33,8 @@ run PDFTest "${doc[@]}"
 run PDFEditorFlow "${doc[@]}"
 run SearchablePDFTest "${ocr[@]}"
 run OCRFlow "${ocr[@]}"
+compile SmartFlow "${model[@]}"
+./build/check-SmartFlow --offline
 compile ProfileFlow "${model[@]}"
 ./build/check-ProfileFlow --offline
 compile WorkspaceFlow "${model[@]}"
@@ -64,6 +66,7 @@ swiftc -O -module-cache-path build/cache App/{Backend,ScanProtocol}.swift Tools/
 )
 run AppFlow "${core[@]}" App/Backend.swift
 run NativeFlow "${core[@]}" App/{Backend,Native}.swift
+./build/check-SmartFlow
 ./build/check-ProfileFlow
 ./build/check-WorkspaceFlow --fasm
 ./build/check-BatchFlow

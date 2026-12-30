@@ -10,6 +10,7 @@ STEP_CONTRAST = 15
 STEP_SAUVOLA = 16
 STEP_INVERT = 22
 STEP_AUTO = 23
+STEP_BLEED = 25
 BINS = 256
 STATS_SIZE = (BINS + 2) * 4
 
@@ -39,7 +40,7 @@ check_steps:
     je .mark
     cmp eax, STEP_OTSU
     jb .error
-    cmp eax, STEP_AUTO
+    cmp eax, STEP_BLEED
     ja .error
 .mark:
     bts edx, eax

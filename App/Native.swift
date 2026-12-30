@@ -36,12 +36,16 @@ struct ImageProcessor {
     }
 
     func apply(_ source: Frame, steps: [FilterStep], threshold: UInt8?, batch: Bool = false) throws -> Frame {
-        let rgb = try source.rgb(job)
+        let bytes = try filterRGB(source.rgb(job), source: source, steps: steps, threshold: threshold, batch: batch)
+        return try source.grayscale(bytes)
+    }
+
+    func filterRGB(_ rgb: Data, source: Frame, steps: [FilterStep], threshold: UInt8?, batch: Bool) throws -> Data {
         if let backend {
             let bytes = try job.process(rgb, width: source.w, height: source.h, jobs: jobs, threshold: threshold,
                                         median: false, session: backend.start(job),
                                         pipeline: steps.isEmpty && !batch ? nil : steps, batch: batch)
-            return try source.grayscale(bytes)
+            return bytes
         }
         let native = Native(w: source.w, h: source.h, job: job)
         var pixels = try native.gray(rgb)
@@ -50,7 +54,7 @@ struct ImageProcessor {
             pixels = try native.filter(step, pixels, threshold: threshold)
         }
         try job.check()
-        return try source.grayscale(Data(pixels))
+        return Data(pixels)
     }
 }
 
@@ -235,6 +239,12 @@ private struct Native {
                     let g = Int(p[i+w-1]), j = Int(p[i+w]), k = Int(p[i+w+1])
                     let value: Int
                     switch step {
+                    case .dust:
+                        let low = min(a,b,c,d,f,g,j,k)
+                        value = v <= 96 && low >= 220 ? low : v
+                    case .bleed:
+                        let spread = max(a,b,c,d,v,f,g,j,k) - min(a,b,c,d,v,f,g,j,k)
+                        value = (185..<240).contains(v) && spread <= 12 ? v + (255-v)/4 : v
                     case .sharpen: value = 5*v-b-d-f-j
                     case .gaussian: value = (a+c+g+k+2*(b+d+f+j)+4*v)/16
                     case .sobel: value = abs(c+2*f+k-a-2*d-g) + abs(g+2*j+k-a-2*b-c)

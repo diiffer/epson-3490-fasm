@@ -77,6 +77,8 @@ func run() throws {
             case "thicken": steps.append(.thicken)
             case "thin": steps.append(.thin)
             case "auto": steps.append(.automatic)
+            case "dust": steps.append(.dust)
+            case "bleed": steps.append(.bleed)
             case "invert": steps.append(.invert)
             default:
                 guard let value = UInt8(part) else { throw Failure("Неизвестный фильтр или порог вне 0…255") }
