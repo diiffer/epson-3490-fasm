@@ -84,7 +84,9 @@ struct PagesView: View {
                             titleVisibility: .visible) {
             Button("Очистить черновик", role: .destructive) { model.clearPDF() }
         }
-        .sheet(isPresented: $editing) { EditionPanel(pages: model.pages, initial: model.pageIndex ?? 0) }
+        .sheet(isPresented: $editing, onDismiss: { model.editionDirty = false }) {
+            EditionPanel(pages: model.pages, initial: model.pageIndex ?? 0, dirty: $model.editionDirty)
+        }
         .sheet(isPresented: $splitting, onDismiss: {
             if confirmSplit {
                 confirmSplit = false

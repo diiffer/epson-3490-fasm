@@ -28,6 +28,19 @@ if [[ "${1:-}" == --fasm ]]; then
     run document --formats png --fasm
     ./build/check-AutomationFlow "$root" compare
 fi
+# Висячая ссылка не видна fileExists, но даёт EEXIST на втором rename.
+mkdir "$root/race"
+"$bin" --cli file "$root/sheet.png" "$root/race" quick --formats jpg
+first=("$root/race/"*.jpg)
+mv "${first[0]}" "$root/reference.jpg"
+ln -s "$root/missing" "${first[0]}"
+"$bin" --cli file "$root/sheet.png" "$root/race" quick --formats png,jpg
+[[ -L "${first[0]}" && ! -e "${first[0]%.jpg}.png" ]]
+second=("$root/race/"*.png)
+[[ -s "${second[0]}" && -s "${second[0]%.png}.jpg" && ! -e "$root/missing" ]]
+[[ $(find "$root/race" -type f | wc -l) -eq 2 ]]
+echo 'Second output EEXIST retries the complete set OK'
+ln -s "$root/missing" "$root/watch/${first[0]##*/}"
 ln -s "$root/sheet.png" "$root/input/skip.png"
 size=$(stat -f %z "$root/sheet.png")
 head -c "$((size-1))" "$root/sheet.png" > "$root/input/partial.png"
@@ -44,7 +57,10 @@ for n in {1..100}; do
 done
 [[ $(count) -eq 2 ]]
 sleep 2
-[[ $(count) -eq 2 ]]
+[[ $(count) -eq 2 && -L "$root/watch/${first[0]##*/}" ]]
+pair=("$root/watch/"*.png)
+[[ -s "${pair[0]%.png}.jpg" ]]
+echo 'Watch retains both formats after EEXIST OK'
 kill -INT "$pid"
 status=0
 wait "$pid" || status=$?

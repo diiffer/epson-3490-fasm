@@ -88,6 +88,23 @@ struct MemoryFlow {
             }
             m.load(urls)
             wait()
+            let moved = dir.appendingPathComponent("moved.png")
+            try fm.moveItem(at: urls[5], to: moved)
+            m.select(m.tabs[4].id)
+            wait()
+            try fm.removeItem(at: urls[4])
+            try fm.copyItem(at: urls[1], to: urls[4])
+            m.select(m.tabs[3].id)
+            wait()
+            m.releaseMemory()
+            precondition(m.tabs[5].original != nil && m.tabs[4].original != nil)
+            for i in [4,5] {
+                m.select(m.tabs[i].id)
+                wait()
+                let source = try m.tabs[i].readOriginal()
+                precondition(source.image === m.source?.image)
+            }
+            print("Moved and replaced sources preserved during eviction OK")
             let chosen = m.activeID
             try fm.removeItem(at: urls[0])
             try fm.copyItem(at: urls[1], to: urls[0])

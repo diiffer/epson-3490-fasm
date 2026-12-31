@@ -102,18 +102,29 @@ struct Automation {
             guard !targets.contains(where:{ fm.fileExists(atPath:$0.path) }) else { continue }
             guard FileStamp(input) == version else { throw Failure("Исходник изменился.") }
             // Переименование с RENAME_EXCL исключает перезапись при одновременном запуске.
-            var written = [(URL,FileStamp)]()
+            var written = [(URL,URL,FileStamp)]()
+            var collision = false
             do {
                 for (file,target) in zip(files,targets) {
                     try job.check()
-                    guard let stamp = FileStamp(file), renamex_np(file.path,target.path,UInt32(RENAME_EXCL)) == 0 else {
+                    guard let stamp = FileStamp(file) else { throw Failure("Временный файл недоступен.") }
+                    guard renamex_np(file.path,target.path,UInt32(RENAME_EXCL)) == 0 else {
+                        collision = errno == EEXIST
                         throw Failure("Ошибка размещения результата. Проверь свободное место и права.")
                     }
-                    written.append((target,stamp))
+                    written.append((file,target,stamp))
                 }
                 return
             } catch {
-                for (target,stamp) in written where FileStamp(target) == stamp { try? fm.removeItem(at:target) }
+                // Вернуть уже выданные форматы в staging, не трогая чужие файлы.
+                for (file,target,stamp) in written {
+                    guard FileStamp(target) == stamp,
+                          renamex_np(target.path,file.path,UInt32(RENAME_EXCL)) == 0 else {
+                        collision = false
+                        continue
+                    }
+                }
+                if collision { continue }
                 throw error
             }
         }
@@ -225,6 +236,10 @@ struct Automation {
 
     static func main(_ args: [String]) -> Int32 {
         if args == ["--help"] || args.isEmpty { print(usage); return 0 }
+        return withSignals { job in try run(args,job:job,library:.read(.standard)) }
+    }
+
+    static func withSignals(_ run: (ScanRequest) throws -> Void) -> Int32 {
         let job = ScanRequest()
         let stops = [SIGINT,SIGTERM].map { number -> DispatchSourceSignal in
             signal(number,SIG_IGN)
@@ -235,10 +250,11 @@ struct Automation {
         }
         defer { stops.forEach { $0.cancel() } }
         do {
-            try run(args,job:job,library:.read(.standard))
+            try run(job)
             return 0
         } catch is CancellationError { return 130 }
         catch {
+            do { try job.check() } catch { return 130 }
             fputs(((error as? Failure)?.message ?? "Ошибка чтения или записи.") + "\n",stderr)
             return 1
         }

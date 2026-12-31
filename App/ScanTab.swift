@@ -58,7 +58,7 @@ struct ScanTab: Identifiable {
     }
 
     mutating func unload() {
-        guard canUnload else { return }
+        guard canUnload, let stamp, (try? Stamp(url)) == stamp else { return }
         original = nil
         source = nil
     }
