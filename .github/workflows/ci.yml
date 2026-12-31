@@ -1,0 +1,55 @@
+name: Scanline CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scanline-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux · FASM x86-64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install FASM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fasm
+      - name: Test filters, workers, cancellation and server sessions
+        run: make test demo
+      - name: Test simulated USB responses with C and FASM
+        if: hashFiles('Tests/epson.c') != ''
+        run: make test-usb test-usb-fasm
+
+  macos:
+    name: macOS · SwiftUI and offline tests
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Compile the macOS app without Docker
+        run: |
+          swiftc --version
+          plutil -lint App/Info.plist
+          app=build/Checked/Scanline.app
+          mkdir -p "$app/Contents/MacOS"
+          cp App/Info.plist "$app/Contents/Info.plist"
+          swiftc -target "$(uname -m)-apple-macosx14.0" -O -module-cache-path build/cache App/*.swift -o "$app/Contents/MacOS/Scanline"
+      - name: Run offline tests with synthetic images and PDFs
+        run: bash Tests/check.sh --offline
+      - name: Exercise the CLI and folder watcher
+        if: hashFiles('Tests/automation.sh') != ''
+        run: bash Tests/automation.sh
