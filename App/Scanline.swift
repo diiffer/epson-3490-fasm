@@ -37,12 +37,14 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let documents = workspace?.tabs.filter(\.dirty).count ?? 0
         let pdf = workspace?.pdfChanged == true
+        let copy = workspace?.editionDirty == true
         let running = workspace?.batchActive == true
-        guard pdf || documents > 0 || running else { return .terminateNow }
+        guard pdf || copy || documents > 0 || running else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Есть несохранённые изменения"
         alert.informativeText = (documents > 0 ? "Вкладок с правками: \(documents). " : "")
             + (running ? "Очередь будет остановлена. " : "")
+            + (copy ? "Правки в копии PDF будут потеряны. " : "")
             + (pdf ? "Черновик PDF будет удалён. " : "") + "Исходные снимки останутся."
         alert.addButton(withTitle: "Вернуться")
         alert.addButton(withTitle: "Выйти без сохранения")

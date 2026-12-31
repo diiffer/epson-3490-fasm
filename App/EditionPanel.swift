@@ -20,7 +20,7 @@ struct EditionPanel: View {
     @State private var cancel: ScanRequest?
     @State private var confirm = false
     @State private var discard = false
-    @State private var dirty = false
+    @Binding var dirty: Bool
     @State private var revision = 0
     @State private var scale = 1.0
 

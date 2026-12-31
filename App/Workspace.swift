@@ -139,6 +139,7 @@ final class Workspace: ObservableObject {
     private(set) var draft = PDFDraft()
     @Published private(set) var pages = [SheetPage]()
     @Published private(set) var pdfChanged = false
+    @Published var editionDirty = false
     @Published var showPages = false {
         didSet { if !showPages && pdfCropping { pdfCropping = false } }
     }
